@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. O usuário final é o pai do desenvolvedor: idoso, não técnico, sem dificuldade de visão, audição ou mouse.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: instalador escrito, ainda não gerado nem testado no Windows. Falta criar a conta e o repositório privado no GitHub.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: instalador 0.2.0 gerado e conferido no GitHub Actions; aguardando o teste do desenvolvedor em um Windows 11.
 
 ## Como trabalhar neste projeto
 
@@ -121,4 +121,4 @@ Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; 
 
 - .doc: testado só com arquivo gerado pelo Mac, sem cabeçalho nem rodapé. Conferir na etapa 2 com arquivos fictícios salvos pelo Word. O mesmo vale para .doc e .xls com senha.
 - Pastas do sistema, atualização automática contínua e arquivos do OneDrive só na nuvem: etapa 3.
-- `plataforma/windows.py` e o instalador foram escritos, mas nunca executados no Windows. No Mac, só o programa empacotado foi conferido.
+- Falta conferir em um Windows 11 real: "Abrir", "Mostrar na pasta", avisos do SmartScreen, antivírus e aparência da tela. O GitHub Actions usa Windows Server.
