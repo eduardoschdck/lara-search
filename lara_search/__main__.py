@@ -12,13 +12,13 @@ def principal():
         return executar(sys.argv[2:])
 
     from PySide6.QtCore import QLibraryInfo, QLocale, QLockFile, QTranslator
-    from PySide6.QtGui import QColor, QIcon, QPalette
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     from .nucleo import indice, registro
     from .nucleo.indexador import Indexador
     from .plataforma import pasta_dados, preparar_programa
-    from .tela.estilo import ESTILO
+    from .tela.estilo import aplicar
     from .tela.janela import Janela
 
     pasta = pasta_dados()
@@ -27,20 +27,11 @@ def principal():
     app = QApplication(sys.argv)
     app.setApplicationName("Lara Search")
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "tela" / "icone.png")))
-    app.setStyle("Fusion")
     QLocale.setDefault(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
     tradutor = QTranslator(app)
     if tradutor.load("qtbase_pt_BR", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(tradutor)
-    cores = QPalette()  # sempre claro, igual no Mac e no Windows
-    for papel, cor in (
-        ("Window", "#f4f6f8"), ("Base", "#ffffff"), ("AlternateBase", "#f4f6f8"), ("Button", "#ffffff"),
-        ("Text", "#1f2933"), ("WindowText", "#1f2933"), ("ButtonText", "#1f2933"),
-        ("PlaceholderText", "#6b7785"), ("Highlight", "#1d5fa8"), ("HighlightedText", "#ffffff"),
-    ):
-        cores.setColor(getattr(QPalette.ColorRole, papel), QColor(cor))
-    app.setPalette(cores)
-    app.setStyleSheet(ESTILO)
+    aplicar(app)
 
     trava = QLockFile(str(pasta / "aberto.lock"))
     trava.setStaleLockTime(0)

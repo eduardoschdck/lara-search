@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 
 from ..nucleo.indice import Resultado
 from . import textos
+from .estilo import CORES
 
 
 def _rotulo(texto, nome="", rico=False):
@@ -65,7 +66,7 @@ def _pasta(pasta: str, base: str) -> str:
 
 def _destacar(trecho) -> str:
     return "".join(
-        f'<span style="background-color:#ffe58a">{html.escape(t)}</span>' if d else html.escape(t) for t, d in trecho
+        f'<span style="background-color:{CORES["DESTAQUE"]}">{html.escape(t)}</span>' if d else html.escape(t) for t, d in trecho
     )
 
 

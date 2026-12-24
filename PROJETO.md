@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. O usuário final é o pai do desenvolvedor: idoso, não técnico, sem dificuldade de visão, audição ou mouse.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: instalador 0.2.1 (com o ícone do desenvolvedor) gerado no GitHub Actions; aguardando o teste do desenvolvedor em um Windows 11.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: instalador 0.2.2 (com o ícone e as cores do desenvolvedor) gerado no GitHub Actions; aguardando o teste do desenvolvedor em um Windows 11.
 
 ## Como trabalhar neste projeto
 
@@ -40,6 +40,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - No Mac, o mesmo `lara.spec` cria `dist/Lara Search.app`, só para o desenvolvedor testar. Instalar: copiar para `/Applications`.
 - `LaraSearch --autoteste PASTA RESULTADO.json TERMO...` confere o programa empacotado sem abrir janela e grava só contagens.
 - O instalador não tem assinatura digital: o SmartScreen avisa, e o Controle Inteligente de Aplicativos do Windows 11, se estiver ligado, pode bloquear sem opção de continuar.
+- As cores da tela vêm da paleta do ícone e ficam todas em `lara_search/tela/estilo.py`.
 - O ícone é desenho do desenvolvedor: `empacotar/lara-search-icone.webp`. `empacotar/criar_icone.py` gera o `.ico` e o `.png` a partir dele.
 - Ao desinstalar, pergunta se apaga o índice. O padrão é não.
 
