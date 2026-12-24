@@ -1,0 +1,124 @@
+# Lara Search
+
+Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. O usuário final é o pai do desenvolvedor: idoso, não técnico, sem dificuldade de visão, audição ou mouse.
+
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: instalador escrito, ainda não gerado nem testado no Windows. Falta criar a conta e o repositório privado no GitHub.
+
+## Como trabalhar neste projeto
+
+- O desenvolvedor tem pouca experiência com programação assistida. Explique em português simples, um passo por vez.
+- Uma etapa de cada vez. Ao fim de cada uma: rodar os testes, dizer como testar e esperar o ok.
+- Desenvolvimento no Mac, depois teste em um Windows. Manutenção por AnyDesk.
+- Dizer sempre o que não pôde ser testado no Mac.
+- E-mail está fora do escopo.
+
+## Regras que não podem ser quebradas
+
+1. Nunca alterar, mover ou apagar arquivos do usuário, incluindo o "Meus lugares". Abrir sempre só para leitura.
+2. Leitura, OCR, índice e busca funcionam offline. Nenhum conteúdo sai do computador: sem telemetria e sem atualização automática pela internet. Única exceção: "Ver no mapa", sem programa de KML instalado, abre a coordenada no navegador.
+3. O índice fica na pasta do usuário do Windows (`%LOCALAPPDATA%\Lara Search`), com permissão só para ele.
+4. Registros de erro nunca contêm conteúdo, CPF, CNPJ, matrícula, termos buscados nem o texto bruto de exceções (que pode citar conteúdo). Gravar tipo do erro e código do motivo. Nomes de arquivo podem conter dados pessoais: aparecem na tela de diagnóstico, mas não nos registros exportados.
+5. Testes só com dados fictícios. Nenhum arquivo real entra no repositório.
+6. Repositório privado.
+7. Nenhum terminal ou erro técnico visível para o usuário final.
+
+## Comandos
+
+O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
+
+- Abrir o programa: `.venv/bin/python -m lara_search`
+- Testes: `.venv/bin/python -m pytest -n 6`
+- Criar arquivos fictícios: `.venv/bin/python -m testes.gerar_ficticios dados_ficticios`
+- Medir com 50 mil arquivos (uns 2 minutos): `.venv/bin/python -m testes.medir_volume PASTA_TEMPORARIA`
+- `LARA_SEARCH_DADOS` troca a pasta do índice (útil em testes).
+
+## Versão e instalador
+
+- A versão fica em `lara_search/__init__.py` e em `pyproject.toml`. Aumentar as duas juntas a cada instalador novo.
+- `empacotar/lara.spec` (PyInstaller) e `empacotar/instalador.iss` (Inno Setup). O `AppId` do instalador nunca muda: é o que permite instalar por cima.
+- `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que instala, busca, abre a janela, reinstala por cima e desinstala.
+- `LaraSearch --autoteste PASTA RESULTADO.json TERMO...` confere o programa empacotado sem abrir janela e grava só contagens.
+- O instalador não tem assinatura digital: o SmartScreen avisa, e o Controle Inteligente de Aplicativos do Windows 11, se estiver ligado, pode bloquear sem opção de continuar.
+- Ao desinstalar, pergunta se apaga o índice. O padrão é não.
+
+## Decisões técnicas
+
+| Assunto | Decisão | Motivo |
+|---|---|---|
+| Linguagem e tela | Python 3.12 e PySide6 | Mesmo código no Mac e no Windows |
+| Índice | SQLite FTS5, um registro por arquivo | "Todas as palavras" vale para o arquivo inteiro |
+| Texto extraído | Guardado comprimido, com mapa de posição (página, aba, célula) | Permite mostrar o trecho mesmo com o pen drive desconectado |
+| Word .docx | Leitura direta do XML | Cobre tabelas, cabeçalhos, rodapés e caixas de texto |
+| Word .doc | Leitor próprio sobre `olefile` | Não depende de abrir o Word. Reserva: Word instalado, só no Windows |
+| Excel .xlsx e .xls | `python-calamine` | Um leitor para os dois formatos |
+| PDF | `pypdfium2` | Rápido e com licença permissiva (o PyMuPDF é AGPL) |
+| OCR | Tesseract com português, incluído no instalador | Funciona offline |
+| Instalador | PyInstaller (pasta) + Inno Setup, no GitHub Actions com Windows | Instala por usuário, sem senha de administrador |
+
+### Processos
+
+- **Tela:** só consulta o índice.
+- **Indexador:** processo separado, baixa prioridade, único que grava no índice.
+- **Leitor:** processo descartável com tempo limite. Se um arquivo travar, é encerrado, o arquivo é registrado e a fila continua.
+- A fila fica no banco, para retomar depois de desligar. OCR tem fila própria, depois dos demais.
+
+### Regras de busca
+
+- Texto normalizado sem acentos e sem maiúsculas. Palavras incompletas valem pelo começo: "silv" acha "Silva", "ilva" não.
+- Números são buscados inteiros, com pontuação ignorada. Um CPF digitado pela metade não encontra nada.
+- CPF/CNPJ: além do texto normal, gravar uma forma canônica sem pontuação. CNPJ aceita letras nas 12 primeiras posições.
+- Excel: número menor que 11 ou 14 dígitos recebe zeros à esquerda e só vira CPF/CNPJ se os dígitos verificadores conferirem.
+- CPF ou CNPJ só com espaços também guarda os pedaços soltos, para não esconder números vizinhos.
+- "de", "da", "do", "dos", "das" e "e" são ignorados fora das aspas. Entre aspas, a frase é exata.
+- O nome do arquivo também entra na busca. Arquivo não lido (senha, danificado, escaneado) aparece pelo nome, com aviso.
+- Ao mudar os leitores ou a normalização, aumentar `VERSAO_LEITOR` em `documento.py`: os arquivos são relidos sozinhos.
+- Um número de 11 dígitos pode ser CPF ou celular: buscar sem tentar adivinhar.
+- Matrícula: "12.345" e "12345" têm a mesma forma canônica. Valores com centavos ("12.345,00") não contam como matrícula. Sobe na lista quem tem "matrícula", "matr." ou "mat." por perto, ou no título da coluna do Excel (termo interno `matx`).
+- Ordem por relevância: palavras juntas primeiro, separadas depois.
+
+### Datas
+
+- Criação: a gravada dentro do documento. Se não existir, a do Windows, com o aviso "aproximada".
+
+### Arquivos
+
+- Mudança detectada por tamanho e data de modificação.
+- Arquivos do OneDrive que estão só na nuvem não são lidos, pois isso forçaria o download. Contam como "não lidos" no diagnóstico.
+- Pen drive identificado pelo volume, nunca pela letra.
+- Arquivos apagados do disco saem do índice. Arquivos de pen drive desconectado permanecem.
+
+### Organização do código
+
+Dentro de `lara_search/`:
+
+- `nucleo/`: leitura, normalização, índice e busca. Roda em Mac e Windows e não importa nada do Windows.
+- `plataforma/`: tudo que é específico do sistema (volumes, prioridade, permissões, abrir arquivo, mostrar na pasta).
+- `tela/`: interface.
+
+Na raiz:
+
+- `testes/`: testes e gerador de arquivos fictícios.
+
+## Só dá para testar no Windows
+
+Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; pen drives; permissão da pasta do índice; início junto com o Windows; arquivos do OneDrive só na nuvem; datas de criação do Windows; .doc e .xls gravados por Word e Excel antigos; "Mostrar na pasta"; associação de KML; velocidade no computador do usuário.
+
+## Etapas
+
+- [x] 1. Word, Excel e PDF com texto em uma pasta, busca e filtros de data, no Mac
+- [ ] 2. Versão de teste instalável no Windows
+- [ ] 3. Computador inteiro, atualização automática, pen drives e diagnóstico
+- [ ] 4. OCR dos PDFs escaneados
+- [ ] 5. Google Earth
+- [ ] 6. Instalador final e guia de uma página
+
+## Medições
+
+- 2026-12-24, Mac (SQLite 3.51), 100 mil textos fictícios de 500 palavras: buscas entre 1 e 162 ms, índice de 372 MB, sem o texto guardado. Não inclui a leitura dos arquivos nem a montagem do trecho.
+- 2026-12-24, mesmo Mac, 50 mil arquivos fictícios pequenos (Word, Excel e PDF): leitura em 77 s com 3 leitores, nova varredura sem mudanças em 0,3 s, índice de 302 MB, buscas com trecho entre 1 e 265 ms.
+
+## Pendências conhecidas
+
+- .doc: testado só com arquivo gerado pelo Mac, sem cabeçalho nem rodapé. Conferir na etapa 2 com arquivos fictícios salvos pelo Word. O mesmo vale para .doc e .xls com senha.
+- Pastas do sistema, atualização automática contínua e arquivos do OneDrive só na nuvem: etapa 3.
+- `plataforma/windows.py` e o instalador foram escritos, mas nunca executados no Windows. No Mac, só o programa empacotado foi conferido.

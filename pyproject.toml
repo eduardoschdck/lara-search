@@ -1,0 +1,21 @@
+[project]
+name = "lara-search"
+version = "0.2.0"
+description = "Encontra arquivos pelo conteúdo"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "PySide6-Essentials",
+    "python-calamine",
+    "pypdfium2",
+    "olefile",
+    "defusedxml",
+]
+
+[dependency-groups]
+dev = ["pyinstaller", "pytest", "pytest-xdist", "python-docx", "openpyxl", "xlwt", "reportlab", "pypdf[crypto]", "msoffcrypto-tool"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["testes"]

@@ -1,0 +1,243 @@
+"""Processo de segundo plano: procura arquivos, manda ler e grava no índice.
+
+É o único que grava no banco. A fila é a coluna "pendente", então ele retoma
+de onde parou depois de desligar.
+"""
+
+import multiprocessing as mp
+import os
+import time
+from collections import deque
+from multiprocessing.connection import wait
+from pathlib import Path
+
+from . import indice, registro
+from .documento import VERSAO_LEITOR
+from .leitor import Leitor
+
+LEITORES = max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
+def _listar(raiz: str, falhas: list[str]):
+    """Percorre a pasta sem seguir atalhos. Pastas sem acesso vão para "falhas"."""
+    pilha = [raiz]
+    while pilha:
+        pasta = pilha.pop()
+        try:
+            with os.scandir(pasta) as itens:
+                for item in itens:
+                    if item.name.startswith((".", "~$")):
+                        continue
+                    if item.is_dir(follow_symlinks=False):
+                        if not item.is_junction():
+                            pilha.append(item.path)
+                    elif (tipo := indice.TIPOS.get(os.path.splitext(item.name)[1].lower())) and item.is_file(
+                        follow_symlinks=False
+                    ):
+                        try:
+                            yield item, tipo, item.stat(follow_symlinks=False)
+                        except OSError:
+                            falhas.append(item.path)
+        except OSError:
+            falhas.append(pasta)
+
+
+def varrer(con, raiz: str, deve_parar=lambda: False) -> bool:
+    """Compara o disco com o índice e marca só o que mudou. Devolve False se não terminou."""
+    if not os.path.isdir(raiz):
+        return False  # pasta fora do ar: não apaga nada do índice
+    n = indice.ler_config(con, "varredura", 0) + 1
+    indice.gravar_config(con, "varredura", n)
+    conhecidos = {
+        r[0]: r[1:]
+        for r in con.execute("SELECT caminho, id, tamanho, modificado, versao_leitor, motivo, pendente FROM arquivos")
+    }
+    falhas: list[str] = []
+    vistos = set()
+    for i, (item, tipo, st) in enumerate(_listar(raiz, falhas)):
+        if i % 500 == 0:
+            con.commit()
+            if deve_parar():
+                return False
+        criado = getattr(st, "st_birthtime", st.st_mtime)
+        antigo = conhecidos.get(item.path)
+        if antigo is None:
+            con.execute(
+                """INSERT INTO arquivos (caminho, nome, pasta, tipo, tamanho, modificado, criado, criado_sistema)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (item.path, item.name, os.path.dirname(item.path), tipo, st.st_size, st.st_mtime, criado, criado),
+            )
+            continue
+        id_, tamanho, modificado, versao, motivo, pendente = antigo
+        vistos.add(item.path)
+        mudou = (tamanho, modificado) != (st.st_size, st.st_mtime)
+        if mudou or (not pendente and (versao != VERSAO_LEITOR or motivo in ("em_uso", "sumiu"))):
+            con.execute(
+                "UPDATE arquivos SET pendente = 1, tamanho = ?, modificado = ?, criado_sistema = ? WHERE id = ?",
+                (st.st_size, st.st_mtime, criado, id_),
+            )
+    # Sumiu do disco: sai do índice, a não ser que a pasta dele não tenha podido ser lida.
+    protegidos = tuple(os.path.join(f, "") for f in falhas)
+    apagados = [
+        v[0]
+        for c, v in conhecidos.items()
+        if c not in vistos and c not in falhas and not (protegidos and c.startswith(protegidos))
+    ]
+    indice.apagar(con, apagados)
+    con.commit()
+    return True
+
+
+def processar(con, leitores, deve_parar=lambda: False, avisar=lambda: None):
+    """Lê tudo que está pendente, dos mais recentes para os mais antigos."""
+    fila: deque = deque()
+    ultimo = time.monotonic()
+    while True:
+        if deve_parar():
+            break
+        ocupados = [l for l in leitores if l.tarefa]
+        if not fila:
+            lendo = [l.tarefa[0] for l in ocupados]
+            marcas = ",".join("?" * len(lendo))
+            fila.extend(
+                con.execute(
+                    f"""SELECT id, nome, caminho FROM arquivos WHERE pendente = 1 AND id NOT IN ({marcas})
+                        ORDER BY modificado DESC LIMIT 200""",
+                    lendo,
+                ).fetchall()
+            )
+            if not fila and not ocupados:
+                break
+        for l in leitores:
+            if not l.tarefa and fila:
+                id_, nome, caminho = fila.popleft()
+                l.pedir((id_, nome), caminho)
+        wait([l.canal for l in leitores if l.tarefa], timeout=0.5)
+        for l in leitores:
+            if not l.tarefa:
+                continue
+            id_, nome = l.tarefa
+            resposta = l.receber()
+            if resposta is None:
+                continue
+            if not con.execute("SELECT 1 FROM arquivos WHERE id = ?", (id_,)).fetchone():
+                continue  # saiu do índice enquanto era lido
+            if resposta[0] == "ok":
+                indice.gravar_leitura(con, id_, nome, resposta[1])
+            else:
+                indice.gravar_erro(con, id_, nome, resposta[1])
+                registro.anotar("nao_lido", f"arquivo={id_} motivo={resposta[1]}")
+        if time.monotonic() - ultimo > 1:
+            con.commit()
+            avisar()
+            ultimo = time.monotonic()
+    con.commit()
+
+
+def _rodar(pasta_dados: str, canal):
+    from ..plataforma import baixa_prioridade
+
+    registro.configurar(Path(pasta_dados))
+    try:
+        baixa_prioridade()
+    except OSError:
+        pass
+    pai = mp.parent_process()
+    con = indice.abrir(Path(pasta_dados) / "indice.db")
+    ordens: deque = deque()
+
+    def ha_ordem():
+        try:
+            while canal.poll():
+                ordens.append(canal.recv())
+        except (EOFError, OSError):
+            ordens.append(("sair",))
+        if not pai.is_alive():
+            ordens.append(("sair",))
+        return bool(ordens)
+
+    def avisar(fase):
+        try:
+            canal.send({"fase": fase, "pasta": indice.ler_config(con, "pasta"), **indice.resumo(con)})
+        except OSError:
+            pass
+
+    leitores: list[Leitor] = []
+    ordens.append(("atualizar",))
+    try:
+        while True:
+            while not ha_ordem():
+                canal.poll(2)
+            ordem = ordens.popleft()
+            if ordem[0] == "sair":
+                return
+            if ordem[0] == "pasta" and ordem[1] != indice.ler_config(con, "pasta"):
+                indice.gravar_config(con, "pasta", ordem[1])
+            raiz = indice.ler_config(con, "pasta")
+            if not raiz:
+                avisar("sem_pasta")
+                continue
+            avisar("procurando")
+            if not varrer(con, raiz, ha_ordem):
+                if not ordens:
+                    avisar("pasta_inacessivel")
+                continue
+            avisar("lendo")
+            while len(leitores) < LEITORES:
+                leitores.append(Leitor())
+            processar(con, leitores, ha_ordem, lambda: avisar("lendo"))
+            if not ordens:
+                avisar("pronto")
+    finally:
+        for l in leitores:
+            l.encerrar()
+        con.close()
+
+
+class Indexador:
+    """Lado da tela: liga, dá ordens e recebe o andamento."""
+
+    def __init__(self, pasta_dados: Path):
+        self._pasta = str(pasta_dados)
+        self.andamento = {"fase": "procurando", "pasta": None, "total": 0, "pendentes": 0, "erros": 0, "escaneados": 0}
+        self._iniciar()
+
+    def _iniciar(self):
+        ctx = mp.get_context("spawn")
+        self._canal, filho = ctx.Pipe()
+        self._processo = ctx.Process(target=_rodar, args=(self._pasta, filho))
+        self._processo.start()
+        filho.close()
+        self._ligado_em = time.monotonic()
+
+    def _ordem(self, *o):
+        try:
+            self._canal.send(o)
+        except OSError:
+            pass
+
+    def escolher_pasta(self, pasta: str):
+        self._ordem("pasta", pasta)
+
+    def atualizar(self):
+        self._ordem("atualizar")
+
+    def conferir(self) -> dict:
+        """Chamado de tempos em tempos. Religa o processo se ele tiver caído."""
+        try:
+            while self._canal.poll():
+                self.andamento = self._canal.recv()
+        except (EOFError, OSError):
+            pass
+        if not self._processo.is_alive() and time.monotonic() - self._ligado_em > 15:
+            registro.anotar("indexador_religado", f"codigo={self._processo.exitcode}")
+            self._canal.close()
+            self._iniciar()
+        return self.andamento
+
+    def encerrar(self):
+        self._ordem("sair")
+        self._processo.join(10)
+        if self._processo.is_alive():
+            self._processo.kill()
+            self._processo.join(5)
