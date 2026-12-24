@@ -16,8 +16,10 @@ def test_pasta_do_indice_so_para_o_usuario(tmp_path, monkeypatch):
     p = pasta_dados()
     assert (p / ".protegida").exists()
     (p / "teste.txt").write_text("x")
-    regras = subprocess.run(["icacls", str(p)], capture_output=True).stdout
-    assert regras.count(b"(F)") == 2
+    for alvo in (p, p / "teste.txt"):  # o que é criado dentro herda a proteção
+        regras = subprocess.run(["icacls", str(alvo)], capture_output=True, text=True, errors="replace").stdout
+        linhas = [l.strip() for l in regras.replace(str(alvo), "").splitlines() if ":(" in l]
+        assert len(linhas) == 2 and all("(F)" in l for l in linhas), linhas
 
 
 def test_prioridade_minima():

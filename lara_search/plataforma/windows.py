@@ -29,11 +29,19 @@ def _proteger(pasta: Path) -> bool:
         sid = quem.decode("ascii", "ignore").strip().rsplit(",", 1)[-1].strip('"')
         if not sid.startswith("S-1-"):
             return False
-        return subprocess.run(
-            [sistema / "icacls.exe", str(pasta), "/inheritance:r",
-             "/grant:r", f"*{sid}:(OI)(CI)F", "/grant:r", "*S-1-5-18:(OI)(CI)F"],
-            capture_output=True, creationflags=_SEM_JANELA, timeout=20,
-        ).returncode == 0
+        passos = (
+            ["/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F", "/grant:r", "*S-1-5-18:(OI)(CI)F"],
+            # Regras gravadas direto na pasta não saem com /inheritance:r:
+            # Administradores, direitos do proprietário, Usuários, Todos e Usuários autenticados.
+            ["/remove", "*S-1-5-32-544", "*S-1-3-4", "*S-1-5-32-545", "*S-1-1-0", "*S-1-5-11"],
+        )
+        return all(
+            subprocess.run(
+                [sistema / "icacls.exe", str(pasta), *passo],
+                capture_output=True, creationflags=_SEM_JANELA, timeout=20,
+            ).returncode == 0
+            for passo in passos
+        )
     except (OSError, subprocess.SubprocessError):
         return False
 
