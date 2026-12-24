@@ -87,11 +87,12 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
         criado = getattr(st, "st_birthtime", st.st_mtime)
         antigo = conhecidos.get(item.path)
         if antigo is None:
-            con.execute(
+            novo = con.execute(
                 """INSERT INTO arquivos (caminho, nome, pasta, tipo, tamanho, modificado, criado, criado_sistema)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (item.path, item.name, os.path.dirname(item.path), tipo, st.st_size, st.st_mtime, criado, criado),
             )
+            indice.gravar_nome(con, novo.lastrowid, item.name)
             continue
         id_, tamanho, modificado, versao, motivo, pendente = antigo
         mudou = (tamanho, modificado) != (st.st_size, st.st_mtime)

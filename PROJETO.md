@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. O usuário final é o pai do desenvolvedor: idoso, não técnico, sem dificuldade de visão, audição ou mouse.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.3.0 lê todos os discos internos e mostra onde está lendo e onde está cada arquivo. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.4.0 lê todos os discos internos, mostra o progresso, onde está lendo e onde está cada arquivo, avisa quando termina, busca também só pelo nome do arquivo e ordena por nome. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
 
 ## Como trabalhar neste projeto
 
@@ -77,6 +77,8 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - Ao mudar os leitores ou a normalização, aumentar `VERSAO_LEITOR` em `documento.py`: os arquivos são relidos sozinhos.
 - Um número de 11 dígitos pode ser CPF ou celular: buscar sem tentar adivinhar.
 - Matrícula: "12.345" e "12345" têm a mesma forma canônica. Valores com centavos ("12.345,00") não contam como matrícula. Sobe na lista quem tem "matrícula", "matr." ou "mat." por perto, ou no título da coluna do Excel (termo interno `matx`).
+- Campo "Nome do arquivo" é opcional e soma com o principal: o arquivo precisa atender aos dois. Arquivo novo já é achado pelo nome antes de ser lido.
+- Ordem alfabética sem acentos e com "2" antes de "10" (`ordem_nome`).
 - Ordem por relevância: palavras juntas primeiro, separadas depois.
 
 ### Datas

@@ -71,6 +71,8 @@ def _aviso(r: Resultado) -> str:
         return f"Encontrado pelo nome. O conteúdo não pôde ser lido: {motivo[0].lower()}{motivo[1:]}."
     if r.estado == "ocr":
         return "Encontrado pelo nome. É um documento escaneado, e o texto dele ainda não foi lido."
+    if r.estado == "novo":
+        return "O conteúdo deste arquivo ainda não foi lido."
     if r.motivo == "parcial":
         return "Só uma parte deste arquivo pôde ser lida."
     return ""

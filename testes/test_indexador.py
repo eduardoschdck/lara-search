@@ -6,7 +6,7 @@ import pytest
 
 from lara_search.nucleo import indice, registro
 from lara_search.nucleo.indexador import Indexador, processar, varrer
-from lara_search.nucleo.indice import buscar
+from lara_search.nucleo.indice import Filtro, buscar
 from lara_search.nucleo.leitor import Leitor
 
 from .conftest import indexar
@@ -167,6 +167,8 @@ def test_le_todos_os_discos_e_diz_onde_esta(con, tmp_path, monkeypatch):
     onde = []
     assert varrer(con, raizes, avisar=onde.append)
     assert onde == [raizes[0], os.path.join(raizes[0], "sub"), raizes[1], os.path.join(raizes[1], "sub")]
+    assert buscar(con, "", Filtro(nome="a.docx"))[0] == 2  # já dá para achar pelo nome
+    assert buscar(con, "anacleto")[0] == 0
     onde.clear()
     _ler_pendentes(con, onde.append)
     assert set(onde) == {os.path.join(r, "sub") for r in raizes}

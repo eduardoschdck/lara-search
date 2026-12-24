@@ -1,6 +1,7 @@
 """Banco do índice (SQLite) e busca."""
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,9 +48,15 @@ CREATE VIRTUAL TABLE busca USING fts5 (
 """
 
 
+def _ordem_nome(nome: str) -> str:
+    """Ordem alfabética como a do Windows: sem acentos e com "2" antes de "10"."""
+    return re.sub(r"\d+", lambda m: m[0].zfill(12), dobrar(nome))
+
+
 def abrir(caminho: Path, leitura=False) -> sqlite3.Connection:
     con = sqlite3.connect(caminho, timeout=30, check_same_thread=False)
     con.row_factory = sqlite3.Row
+    con.create_function("ordem_nome", 1, _ordem_nome, deterministic=True)
     con.execute("PRAGMA journal_mode = WAL")
     con.execute("PRAGMA synchronous = NORMAL")
     con.execute("PRAGMA cache_size = -65536")
@@ -74,6 +81,11 @@ def gravar_config(con, chave, valor):
 def _termos_nome(nome: str) -> str:
     termos, extras = separar(dobrar(limpar(nome)))
     return " ".join([t.texto for t in termos] + extras)
+
+
+def gravar_nome(con, id_, nome):
+    """Deixa o arquivo novo ser achado pelo nome antes mesmo de ser lido."""
+    con.execute("INSERT INTO busca (rowid, nome, texto, extras) VALUES (?, ?, '', '')", (id_, _termos_nome(nome)))
 
 
 def gravar_leitura(con, id_, nome, dados: dict):
@@ -104,7 +116,7 @@ def gravar_erro(con, id_, nome, motivo: str):
     """O arquivo não lido continua podendo ser achado pelo nome."""
     con.execute("DELETE FROM busca WHERE rowid = ?", (id_,))
     con.execute("DELETE FROM conteudo WHERE id = ?", (id_,))
-    con.execute("INSERT INTO busca (rowid, nome, texto, extras) VALUES (?, ?, '', '')", (id_, _termos_nome(nome)))
+    gravar_nome(con, id_, nome)
     con.execute(
         """UPDATE arquivos SET pendente = 0, estado = 'erro', motivo = ?, paginas_ocr = NULL, versao_leitor = ?,
            criado = criado_sistema, criado_aprox = 1 WHERE id = ?""",
@@ -134,7 +146,8 @@ class Filtro:
     de: float | None = None
     ate: float | None = None  # não incluído
     tipo: str | None = None
-    ordem: str = "relevancia"  # relevancia, recentes, antigos
+    ordem: str = "relevancia"  # relevancia, recentes, antigos, nome_az, nome_za
+    nome: str = ""  # palavras que precisam estar no nome do arquivo
 
 
 @dataclass
@@ -176,22 +189,29 @@ def buscar(con, digitado: str, filtro: Filtro | None = None, limite=30, pular=0)
 def buscar_aos_poucos(con, digitado: str, filtro: Filtro | None = None, limite=30, pular=0):
     """O total sai na hora. Os resultados vêm um a um, pois montar trechos de textos enormes demora."""
     filtro = filtro or Filtro()
-    consulta = interpretar(digitado)
-    if consulta.vazia:
+    consulta, no_nome = interpretar(digitado), interpretar(filtro.nome)
+    if consulta.vazia and no_nome.vazia:
         return 0, iter(())
+    pergunta = " AND ".join(
+        ([f"({consulta.todas()})"] if not consulta.vazia else [])
+        + ([f"(nome : ({no_nome.todas()}))"] if not no_nome.vazia else [])
+    )
     campo, cond, args = _condicoes(filtro)
     base = f"FROM busca JOIN arquivos a ON a.id = busca.rowid WHERE busca MATCH ?{cond}"
-    total = con.execute(f"SELECT count(*) {base}", [consulta.todas(), *args]).fetchone()[0]
+    total = con.execute(f"SELECT count(*) {base}", [pergunta, *args]).fetchone()[0]
     if not total:
         return 0, iter(())
     if filtro.ordem == "relevancia":
         nivel, args_nivel = _nivel(consulta)
         ordem = f"{nivel}, bm25(busca, 4.0, 1.0, 1.0), a.modificado DESC, a.id"
+    elif filtro.ordem in ("nome_az", "nome_za"):
+        sentido = "ASC" if filtro.ordem == "nome_az" else "DESC"
+        ordem, args_nivel = f"ordem_nome(a.nome) {sentido}, a.modificado DESC, a.id", []
     else:
         ordem, args_nivel = f"{campo} {'DESC' if filtro.ordem == 'recentes' else 'ASC'}, a.id", []
     linhas = con.execute(
         f"SELECT a.* {base} ORDER BY {ordem} LIMIT ? OFFSET ?",
-        [consulta.todas(), *args, *args_nivel, limite, pular],
+        [pergunta, *args, *args_nivel, limite, pular],
     ).fetchall()
     return total, (_resultado(con, r, consulta) for r in linhas)
 
@@ -211,7 +231,9 @@ def _nivel(consulta: Consulta):
 
 def _resultado(con, r, consulta) -> Resultado:
     trecho, local = [], ""
-    c = con.execute("SELECT texto, mapa FROM conteudo WHERE id = ?", (r["id"],)).fetchone()
+    c = None
+    if not consulta.vazia:
+        c = con.execute("SELECT texto, mapa FROM conteudo WHERE id = ?", (r["id"],)).fetchone()
     if c:
         trecho, pos = montar(abrir_texto(c["texto"]), consulta)
         if pos is not None:

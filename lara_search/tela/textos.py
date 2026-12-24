@@ -59,9 +59,6 @@ def lugar(pasta: str, discos: list[dict]) -> str:
 
 
 def onde_procura(a: dict) -> str:
-    """Segunda linha do rodapé: onde está lendo agora ou, no fim, quais lugares entram na busca."""
-    if a["fase"] in ("procurando", "lendo"):
-        return f"Agora em: {lugar(a['onde'], a['discos'])}" if a["onde"] else ""
     if a["pasta"]:
         return f"Só nesta pasta: {lugar(a['pasta'], a['discos'])}"
     nomes = [d["nome"] for d in a["discos"]]
@@ -70,15 +67,42 @@ def onde_procura(a: dict) -> str:
     return "Procura em: " + (nomes[0] if len(nomes) == 1 else f"{', '.join(nomes[:-1])} e {nomes[-1]}")
 
 
-def andamento(a: dict) -> str:
-    fase, total, faltam = a["fase"], a["total"], a["pendentes"]
-    if fase == "pasta_inacessivel":
+def lendo_agora(a: dict) -> str:
+    return f"Agora em: {lugar(a['onde'], a['discos'])}" if a["onde"] else ""
+
+
+def trabalhando(a: dict) -> bool:
+    return a["fase"] == "procurando" or (a["fase"] == "lendo" and a["pendentes"] > 0)
+
+
+def porcentagem(a: dict) -> int | None:
+    """None enquanto ainda não se sabe quantos arquivos existem."""
+    if a["fase"] != "lendo" or not a["total"]:
+        return None
+    return (a["total"] - a["pendentes"]) * 100 // a["total"]
+
+
+def progresso(a: dict) -> str:
+    total, faltam = a["total"], a["pendentes"]
+    if a["fase"] == "procurando":
+        return "Ainda procurando arquivos no computador…" + (f" {numero(faltam)} para ler até agora." if faltam else "")
+    return f"Ainda lendo os arquivos: {numero(total - faltam)} de {numero(total)} ({porcentagem(a)}%)"
+
+
+def concluido(a: dict) -> str:
+    return f"Pronto! A leitura terminou. {na_busca(a['total'])}."
+
+
+def na_busca(n: int) -> str:
+    return "1 arquivo na busca" if n == 1 else f"{numero(n)} arquivos na busca"
+
+
+def rodape(a: dict) -> str:
+    if a["fase"] == "pasta_inacessivel":
         return "A pasta escolhida não está disponível agora. Os resultados antigos continuam aqui."
-    if fase == "procurando":
-        return f"Procurando arquivos: {numero(total)} até agora. Você já pode buscar."
-    if fase == "lendo" and faltam:
-        return f"Lendo arquivos: {numero(total - faltam)} de {numero(total)}. Você já pode buscar."
-    return f"Tudo pronto: {numero(total)} arquivos na busca."
+    if trabalhando(a):
+        return "Você já pode buscar enquanto isso."
+    return f"{na_busca(a['total'])}."
 
 
 def _instante(d: dt.date) -> float:

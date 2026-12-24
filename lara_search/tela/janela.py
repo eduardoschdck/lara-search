@@ -3,11 +3,12 @@
 import datetime as dt
 import os
 import time
+from dataclasses import replace
 
 from PySide6.QtCore import QDate, QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
-    QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
+    QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..nucleo import indice, registro
@@ -85,6 +86,7 @@ class Janela(QMainWindow):
         self._pedido = self._mostrados = 0
         self._ultima = None
         self._estado_atual = indexador.andamento
+        self._avisar_fim = False  # houve leitura desde o último aviso de conclusão
         self.setWindowTitle("Lara Search")
         self.resize(980, 760)
         self.setMinimumSize(720, 520)
@@ -123,15 +125,25 @@ class Janela(QMainWindow):
         t = QVBoxLayout(topo)
         t.setContentsMargins(20, 18, 20, 14)
         t.setSpacing(12)
-        linha = QHBoxLayout()
+        linha = QGridLayout()
+        linha.setHorizontalSpacing(12)
+        linha.setVerticalSpacing(8)
         self.campo = QLineEdit(placeholderText="Digite um nome, CPF, CNPJ, matrícula ou outra palavra")
         self.campo.setAccessibleName("O que procurar")
         self.campo.setClearButtonEnabled(True)
         self.campo.returnPressed.connect(self.procurar)
         botao = QPushButton("Buscar", objectName="principal")
         botao.clicked.connect(self.procurar)
-        linha.addWidget(self.campo, 1)
-        linha.addWidget(botao)
+        self.nome = QLineEdit(placeholderText="Opcional: pode deixar em branco", objectName="menor")
+        self.nome.setAccessibleName("Nome do arquivo, opcional")
+        self.nome.setClearButtonEnabled(True)
+        self.nome.returnPressed.connect(self.procurar)
+        linha.addWidget(QLabel("O que procurar"), 0, 0)
+        linha.addWidget(self.campo, 0, 1)
+        linha.addWidget(botao, 0, 2)
+        linha.addWidget(QLabel("Nome do arquivo"), 1, 0)
+        linha.addWidget(self.nome, 1, 1)
+        linha.setColumnStretch(1, 1)
         t.addLayout(linha)
 
         filtros = QHBoxLayout()
@@ -158,13 +170,15 @@ class Janela(QMainWindow):
         t.addLayout(filtros)
         v.addWidget(topo)
 
+        self._montar_progresso(v)
+
         barra = QWidget(objectName="barra")
         b = QHBoxLayout(barra)
         b.setContentsMargins(20, 10, 20, 10)
         self.total = QLabel("", objectName="total")
         self.ordem = self._combo(
             [("Mais relevantes primeiro", "relevancia"), ("Mais recentes primeiro", "recentes"),
-             ("Mais antigos primeiro", "antigos")], "Ordem")
+             ("Mais antigos primeiro", "antigos"), ("Nome, de A a Z", "nome_az"), ("Nome, de Z a A", "nome_za")], "Ordem")
         b.addWidget(self.total)
         b.addStretch()
         b.addWidget(self.ordem)
@@ -179,7 +193,7 @@ class Janela(QMainWindow):
         rodape = QWidget(objectName="rodape")
         r = QHBoxLayout(rodape)
         r.setContentsMargins(20, 10, 20, 10)
-        self.estado = QLabel("")
+        self.estado = _UmaLinha()
         self.onde = _UmaLinha("detalhe")
         textos_rodape = QVBoxLayout()
         textos_rodape.setSpacing(2)
@@ -188,7 +202,7 @@ class Janela(QMainWindow):
         self.nao_lidos = QPushButton("")
         self.nao_lidos.clicked.connect(self._mostrar_nao_lidos)
         self.atualizar = QPushButton("Atualizar agora")
-        self.atualizar.clicked.connect(self._indexador.atualizar)
+        self.atualizar.clicked.connect(self._atualizar_agora)
         escolher = QPushButton("Onde procurar")
         menu = QMenu(escolher)
         menu.addAction("No computador inteiro", self._computador_inteiro)
@@ -207,6 +221,34 @@ class Janela(QMainWindow):
         self.ate.dateChanged.connect(self._refazer)
         self._ajustar_datas()
         self._mensagem("Digite o que procura e clique em Buscar.")
+
+    def _montar_progresso(self, v):
+        """Faixa abaixo dos filtros: barra enquanto lê e, no fim, o aviso de conclusão."""
+        self.progresso = QWidget(objectName="progresso")
+        p = QVBoxLayout(self.progresso)
+        p.setContentsMargins(20, 10, 20, 10)
+        p.setSpacing(5)
+        self.fase = QLabel("", objectName="fase")
+        self.barra_progresso = QProgressBar(textVisible=False)
+        self.barra_progresso.setAccessibleName("Progresso da leitura dos arquivos")
+        self.lendo = _UmaLinha("detalhe")
+        for w in (self.fase, self.barra_progresso, self.lendo):
+            p.addWidget(w)
+        v.addWidget(self.progresso)
+
+        self.concluido = QWidget(objectName="concluido")
+        c = QHBoxLayout(self.concluido)
+        c.setContentsMargins(20, 10, 20, 10)
+        self.texto_concluido = QLabel("")
+        self.de_novo = QPushButton("Buscar de novo")
+        self.de_novo.clicked.connect(self._buscar_de_novo)
+        fechar = QPushButton("Fechar aviso")
+        fechar.clicked.connect(self.concluido.hide)
+        c.addWidget(self.texto_concluido, 1)
+        c.addWidget(self.de_novo)
+        c.addWidget(fechar)
+        self.concluido.hide()
+        v.addWidget(self.concluido)
 
     def _ajustar_datas(self):
         q = self.quando.currentData()
@@ -229,7 +271,8 @@ class Janela(QMainWindow):
         de, ate = textos.periodo(
             self.quando.currentData(), dt.date.today(), self.ano.currentData(),
             self.de.date().toPython(), self.ate.date().toPython())
-        return Filtro(self.campo_data.currentData(), de, ate, self.tipo.currentData(), self.ordem.currentData())
+        return Filtro(self.campo_data.currentData(), de, ate, self.tipo.currentData(), self.ordem.currentData(),
+            self.nome.text().strip())
 
     def _novo_pedido(self):
         self._pedido += 1
@@ -237,7 +280,7 @@ class Janela(QMainWindow):
 
     def procurar(self):
         texto = self.campo.text().strip()
-        if interpretar(texto).vazia:
+        if interpretar(texto).vazia and interpretar(self.nome.text()).vazia:
             self._ultima = None
             self._novo_pedido()
             self._mensagem("Digite o que procura e clique em Buscar.")
@@ -251,7 +294,8 @@ class Janela(QMainWindow):
     def _refazer(self):
         """Mudou um filtro: repete a última busca feita."""
         if self._ultima:
-            self._ultima = (self._ultima[0], self._filtro())
+            texto, antes = self._ultima
+            self._ultima = (texto, replace(self._filtro(), nome=antes.nome))
             self._novo_pedido()
             self._pedir.emit(self._pedido, *self._ultima, 0)
 
@@ -272,6 +316,8 @@ class Janela(QMainWindow):
             dica = "Confira se está escrito certo ou tente só uma parte do nome."
             if f.de or f.ate or f.tipo:
                 dica = 'Há filtros ligados. Clique em "Limpar filtros" para procurar em tudo.'
+            elif f.nome and self._ultima[0]:
+                dica = "Nenhum arquivo tem as duas coisas. Tente deixar o nome do arquivo em branco."
             elif not self._terminou():
                 dica = "O computador ainda está sendo lido. Tente de novo mais tarde."
             self._mensagem(dica, barra=True)
@@ -332,23 +378,54 @@ class Janela(QMainWindow):
 
     def _andamento(self):
         a = self._estado_atual = self._indexador.conferir()
-        self.estado.setText(textos.andamento(a))
+        self.estado.mostrar(textos.rodape(a))
         self.onde.mostrar(textos.onde_procura(a))
+        self._mostrar_progresso(a)
         n = a["erros"] + a["escaneados"]
         self.nao_lidos.setVisible(n > 0)
         self.nao_lidos.setText(f"Não lidos: {textos.numero(n)}")
         self.atualizar.setEnabled(a["fase"] != "procurando")
 
+    def _mostrar_progresso(self, a):
+        trabalhando = textos.trabalhando(a)
+        self.progresso.setVisible(trabalhando)
+        if trabalhando:
+            self.concluido.hide()
+            self.fase.setText(textos.progresso(a))
+            self.lendo.mostrar(textos.lendo_agora(a))
+            quanto = textos.porcentagem(a)
+            # Sem total conhecido, a barra fica indo e voltando.
+            self.barra_progresso.setRange(0, 0 if quanto is None else 100)
+            if quanto is not None:
+                self.barra_progresso.setValue(quanto)
+                self._avisar_fim = True
+        elif a["fase"] == "pronto" and self._avisar_fim:
+            self._avisar_fim = False
+            self.texto_concluido.setText(textos.concluido(a))
+            self.de_novo.setVisible(self._ultima is not None)
+            self.concluido.show()
+            QApplication.alert(self)  # chama a atenção na barra de tarefas se a janela estiver atrás
+
+    def _buscar_de_novo(self):
+        self.concluido.hide()
+        self._refazer()
+
+    def _atualizar_agora(self):
+        self._avisar_fim = True  # foi pedido: avisa o fim mesmo sem nada novo
+        self._indexador.atualizar()
+
     def _terminou(self) -> bool:
-        return self._estado_atual["fase"] not in ("procurando", "lendo")
+        return not textos.trabalhando(self._estado_atual)
 
     def _computador_inteiro(self):
+        self._avisar_fim = True
         self._indexador.escolher_lugar(None)
 
     def _escolher_pasta(self):
         atual = self._estado_atual["pasta"]
         p = QFileDialog.getExistingDirectory(self, "Escolha a pasta em que o Lara Search vai procurar", atual or "")
         if p and (atual or self._confirmar_so_pasta()):
+            self._avisar_fim = True
             self._indexador.escolher_lugar(os.path.normpath(p))
 
     def _confirmar_so_pasta(self) -> bool:

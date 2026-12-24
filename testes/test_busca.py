@@ -2,6 +2,7 @@ import datetime as dt
 
 import pytest
 
+from lara_search.nucleo import indice
 from lara_search.nucleo.indice import Filtro, buscar
 from lara_search.tela.textos import periodo
 
@@ -132,3 +133,23 @@ def test_total_e_paginas(base):
     total, p1 = buscar(base, "12345678909", limite=2)
     _, p2 = buscar(base, "12345678909", limite=10, pular=2)
     assert total == 5 and len(p1) == 2 and len(p2) == 3 and not {r.id for r in p1} & {r.id for r in p2}
+
+
+def test_nome_do_arquivo(base):
+    assert set(nomes(base, "", nome="contrato")) == {"Contrato de compra.docx", "Contrato social.docx"}
+    assert nomes(base, "joao silva", nome="contr compra") == ["Contrato de compra.docx"]
+    assert nomes(base, "", nome="procuracao .doc") == ["Procuração antiga.doc"]
+    assert nomes(base, "", nome="silva") == []  # está no conteúdo, não no nome
+    assert nomes(base, "", nome="") == [] and nomes(base, "", nome='"') == []
+
+
+def test_ordem_alfabetica(tmp_path):
+    con = indice.abrir(tmp_path / "i.db")
+    certo = ["Água.pdf", "ata 2.pdf", "Ata 10.pdf", "Zebra.pdf"]
+    for i, n in enumerate(certo[::-1], 1):
+        con.execute("INSERT INTO arquivos (id, caminho, nome, pasta, tipo, tamanho, modificado, criado, criado_sistema) "
+                    "VALUES (?, ?, ?, '/', 'pdf', 1, 1, 1, 1)", (i, n, n))
+        indice.gravar_nome(con, i, n)
+    assert nomes(con, "pdf", ordem="nome_az") == certo
+    assert nomes(con, "pdf", ordem="nome_za") == certo[::-1]
+    con.close()

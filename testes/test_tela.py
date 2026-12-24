@@ -100,9 +100,14 @@ def test_mostra_onde_esta_lendo(janela):
     from PySide6.QtWidgets import QLabel
 
     a = {**_IndexadorFalso.andamento, "fase": "lendo", "pendentes": 10, "onde": "/Contratos/Casa"}
+    janela._indexador.andamento = {**a, "fase": "procurando"}
+    janela._andamento()
+    assert janela.progresso.isVisible() and janela.barra_progresso.maximum() == 0  # ainda sem total
     janela._indexador.andamento = a
     janela._andamento()
-    assert janela.onde.toolTip() == "Agora em: Dados (D:) › Contratos › Casa"
+    assert janela.fase.text() == "Ainda lendo os arquivos: 30 de 40 (75%)" and janela.barra_progresso.value() == 75
+    assert janela.lendo.toolTip() == "Agora em: Dados (D:) › Contratos › Casa"
+    assert not janela.concluido.isVisible()
     janela.campo.setText("fulano")
     janela.procurar()
     janela.esperar(lambda: janela.cartoes() == POR_VEZ)
@@ -110,4 +115,32 @@ def test_mostra_onde_esta_lendo(janela):
     assert "Onde está: Dados (D:) › x" in [r.text() for r in janela.lista.findChildren(QLabel)]
     janela._indexador.andamento = {**a, "fase": "pronto", "pendentes": 0}
     janela._andamento()
+    assert not janela.progresso.isVisible() and janela.concluido.isVisible() and janela.de_novo.isVisible()
+    assert janela.texto_concluido.text() == "Pronto! A leitura terminou. 40 arquivos na busca."
     assert janela.onde.toolTip() == "Procura em: Dados (D:)"
+    janela.de_novo.click()
+    janela.esperar(lambda: janela.total.text() == "40 arquivos encontrados")
+    janela._andamento()
+    assert not janela.concluido.isVisible()  # avisa uma vez só
+
+
+def test_sem_nada_novo_nao_avisa(janela):
+    janela._andamento()
+    assert not janela.progresso.isVisible() and not janela.concluido.isVisible()
+    janela.atualizar.click()
+    janela._andamento()
+    assert janela.concluido.isVisible()
+
+
+def test_nome_do_arquivo_e_ordem(janela):
+    janela.nome.setText("7")
+    janela.procurar()  # só o nome, com o outro campo em branco
+    janela.esperar(lambda: janela.total.text() == "1 arquivo encontrado")
+    janela.nome.setText("")
+    janela.campo.setText("fulano")
+    janela.ordem.setCurrentIndex(janela.ordem.findData("nome_za"))
+    janela.procurar()
+    janela.esperar(lambda: janela.total.text() == "40 arquivos encontrados" and janela.cartoes() == POR_VEZ)
+    janela.campo.setText("")
+    janela.procurar()
+    assert janela._ultima is None

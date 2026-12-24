@@ -22,6 +22,12 @@ _MODELO = """
 QMainWindow, QDialog, QMessageBox { background: @FUNDO; }
 QWidget#topo { background: #ffffff; border-bottom: 1px solid @LINHA; }
 QWidget#rodape { background: #ffffff; border-top: 1px solid @LINHA; }
+QWidget#progresso { background: @VERDE_CLARO; border-bottom: 1px solid @LINHA; }
+QWidget#concluido { background: @VERDE; }
+QWidget#concluido QLabel { color: #ffffff; font-weight: 600; }
+QLabel#fase { font-weight: 600; }
+QProgressBar { background: #ffffff; border: 1px solid @BORDA; border-radius: 6px; min-height: 12px; max-height: 12px; }
+QProgressBar::chunk { background: @VERDE_ICONE; border-radius: 5px; }
 QScrollArea, QWidget#lista { background: @FUNDO; }
 QLabel#total { font-size: 17px; font-weight: 600; }
 QLabel#mensagem { background: @FUNDO; color: @TEXTO_SUAVE; font-size: 17px; padding: 40px; }
@@ -32,7 +38,9 @@ QLabel#onde { color: @VERDE_ESCURO; font-size: 14px; }
 QLabel#trecho { padding: 4px 0; }
 QLabel#aviso { background: @VERDE_CLARO; color: @VERDE_ESCURO; border-left: 4px solid @VERDE_ICONE; padding: 6px 10px; font-size: 14px; }
 QLineEdit { background: #ffffff; border: 1px solid @BORDA; border-radius: 6px; padding: 9px 12px; font-size: 18px; }
+QLineEdit#menor { font-size: 15px; padding: 6px 12px; }
 QLineEdit:focus { border: 2px solid @VERDE; padding: 8px 11px; }
+QLineEdit#menor:focus { padding: 5px 11px; }
 QPushButton { background: #ffffff; color: @VERDE_ESCURO; border: 1px solid @BORDA; border-radius: 6px; padding: 7px 16px; }
 QPushButton:hover { background: @VERDE_CLARO; border-color: @VERDE; }
 QPushButton:focus { border: 2px solid @VERDE; padding: 6px 15px; }
