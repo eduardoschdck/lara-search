@@ -162,7 +162,7 @@ def _ler_pendentes(con, avisar=lambda onde: None):
 
 
 def test_le_todos_os_discos_e_diz_onde_esta(con, tmp_path, monkeypatch):
-    monkeypatch.setattr("lara_search.nucleo.indexador.INTERVALO", 0)
+    monkeypatch.setattr("lara_search.nucleo.indexador.INTERVALO", -1)  # avisa em toda pasta
     raizes = _discos(tmp_path)
     onde = []
     assert varrer(con, raizes, avisar=onde.append)
