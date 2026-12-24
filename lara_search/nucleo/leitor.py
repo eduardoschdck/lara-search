@@ -22,6 +22,7 @@ def _esta_na_nuvem(caminho) -> bool:
 def _servir(canal):
     from ..plataforma import baixa_prioridade
     from .leitores import ler
+    from .ocr import ler_pagina
 
     try:
         baixa_prioridade()
@@ -29,16 +30,26 @@ def _servir(canal):
         pass
     while True:
         try:
-            caminho = canal.recv()
+            # ("ler", caminho, páginas já lidas pelo OCR) ou ("ocr", caminho, página)
+            modo, caminho, extra = canal.recv()
         except (EOFError, OSError, KeyboardInterrupt):
             return
         try:
             # Conferido antes de abrir, porque abrir já faria o download.
-            resposta = ("erro", "nuvem") if _esta_na_nuvem(caminho) else ("ok", ler(caminho).preparar())
+            if _esta_na_nuvem(caminho):
+                resposta = ("erro", "nuvem")
+            elif modo == "ocr":
+                resposta = ("ok", ler_pagina(caminho, extra))
+            else:
+                resposta = ("ok", ler(caminho, extra).preparar())
         except ErroLeitura as e:
             resposta = ("erro", e.motivo)
         except MemoryError:
             resposta = ("erro", "grande")
+        except FileNotFoundError:
+            resposta = ("erro", "sumiu")
+        except PermissionError:
+            resposta = ("erro", "em_uso")
         except Exception:
             resposta = ("erro", "corrompido")
         try:
@@ -63,14 +74,14 @@ class Leitor:
         filho.close()
         self._lidos = 0
 
-    def pedir(self, tarefa, caminho: str):
+    def pedir(self, tarefa, pedido: tuple):
         if self._lidos >= ARQUIVOS_POR_PROCESSO:
             self.encerrar()
             self._iniciar()
         self.tarefa = tarefa
         self._desde = time.monotonic()
         try:
-            self.canal.send(caminho)
+            self.canal.send(pedido)
         except OSError:
             pass  # processo caiu: receber() percebe e troca
 

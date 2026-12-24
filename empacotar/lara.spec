@@ -27,7 +27,11 @@ if sys.platform == "win32":
 a = Analysis(
     [str(raiz / "empacotar" / "iniciar.py")],
     pathex=[str(raiz)],
-    datas=[(str(raiz / "lara_search/tela/icone.png"), "lara_search/tela")],
+    datas=[
+        (str(raiz / "lara_search/tela/icone.png"), "lara_search/tela"),
+        (str(raiz / "lara_search/ocr/por.traineddata"), "lara_search/ocr"),
+    ],
+    hiddenimports=["tesserocr"],
     excludes=["tkinter", "PIL", "lxml", "numpy", "pytest", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick"],
 )
 exe = EXE(

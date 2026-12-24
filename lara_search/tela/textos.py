@@ -11,6 +11,7 @@ MOTIVOS = {
     "nuvem": "Está só na nuvem, e não neste computador",
     "grande": "Grande demais para ser lido",
     "tempo": "Demorou demais para ser lido",
+    "ilegivel": "Escaneado, mas nenhum texto foi reconhecido",
     "travou": "Causou uma falha durante a leitura",
 }
 TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas"}
@@ -25,6 +26,42 @@ def data(t: float) -> str:
         return dt.datetime.fromtimestamp(t).strftime("%d/%m/%Y")
     except (OSError, OverflowError, ValueError):
         return "desconhecida"
+
+
+def dia(iso: str) -> str:
+    return dt.date.fromisoformat(iso).strftime("%d/%m/%Y")
+
+
+def ano(t: float) -> str:
+    try:
+        return str(dt.datetime.fromtimestamp(t).year)
+    except (OSError, OverflowError, ValueError):
+        return "Sem data"
+
+
+def falta(iso: str, hoje: dt.date) -> str:
+    n = (dt.date.fromisoformat(iso) - hoje).days
+    if n == 0:
+        return "vence hoje"
+    if n > 0:
+        return "vence amanhã" if n == 1 else f"faltam {numero(n)} dias"
+    return "venceu ontem" if n == -1 else f"venceu há {numero(-n)} dias"
+
+
+def em_arquivos(n: int) -> str:
+    return "em 1 arquivo" if n == 1 else f"em {numero(n)} arquivos"
+
+
+_PLURAIS = {"Procuração": "procurações", "Certidão": "certidões", "Declaração": "declarações",
+            "Memorial descritivo": "memoriais descritivos", "Outro documento": "outros documentos"}
+
+
+def especie(nome: str, n: int) -> str:
+    return nome.lower() if n == 1 else _PLURAIS.get(nome, nome.lower() + "s")
+
+
+def nome_arquivo(nome: str) -> str:
+    return "Meus lugares (Google Earth)" if nome.lower() == "myplaces.kml" else nome
 
 
 def encontrados(n: int, terminou=True) -> str:
@@ -72,13 +109,20 @@ def lendo_agora(a: dict) -> str:
 
 
 def trabalhando(a: dict) -> bool:
-    return a["fase"] == "procurando" or (a["fase"] == "lendo" and a["pendentes"] > 0)
+    return a["fase"] == "procurando" or (a["fase"] == "lendo" and a["pendentes"] + a["paginas_faltam"] > 0)
+
+
+def so_escaneados(a: dict) -> bool:
+    """Todos os arquivos já foram lidos e só faltam páginas de escaneados."""
+    return a["fase"] == "lendo" and not a["pendentes"] and a["paginas_faltam"] > 0
 
 
 def porcentagem(a: dict) -> int | None:
     """None enquanto ainda não se sabe quantos arquivos existem."""
     if a["fase"] != "lendo" or not a["total"]:
         return None
+    if so_escaneados(a):
+        return (a["paginas"] - a["paginas_faltam"]) * 100 // a["paginas"]
     return (a["total"] - a["pendentes"]) * 100 // a["total"]
 
 
@@ -86,6 +130,9 @@ def progresso(a: dict) -> str:
     total, faltam = a["total"], a["pendentes"]
     if a["fase"] == "procurando":
         return "Ainda procurando arquivos no computador…" + (f" {numero(faltam)} para ler até agora." if faltam else "")
+    if so_escaneados(a):
+        prontas = numero(a["paginas"] - a["paginas_faltam"])
+        return f"Lendo os documentos escaneados: página {prontas} de {numero(a['paginas'])} ({porcentagem(a)}%). O resto já está pronto."
     return f"Ainda lendo os arquivos: {numero(total - faltam)} de {numero(total)} ({porcentagem(a)}%)"
 
 

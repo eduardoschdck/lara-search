@@ -31,9 +31,10 @@ Conferir (Test-Path $exe) 'programa instalado na pasta do usuário'
 Conferir (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Lara Search.lnk") 'ícone na área de trabalho'
 
 $r = Autoteste
-Conferir ($r.total -eq 21 -and $r.pendentes -eq 0) 'leu os 21 arquivos'
-Conferir ($r.erros -eq 6 -and $r.escaneados -eq 1) 'separou os não lidos'
-Conferir (($r.buscas -join ',') -eq '5,5,5') 'as três buscas acharam 5 arquivos'
+Conferir ($r.total -eq 27 -and $r.pendentes -eq 0) 'leu os 27 arquivos'
+Conferir ($r.erros -eq 7 -and $r.escaneados -eq 0 -and $r.paginas_faltam -eq 0) 'separou os não lidos e leu as páginas escaneadas'
+Conferir (($r.buscas -join ',') -eq '8,7,6') 'as três buscas acharam tudo, inclusive no escaneado e nos mapas'
+Conferir ($r.vencimentos -eq 4) 'achou os vencimentos'
 
 $donos = (Get-Acl $dados).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
 $eu = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -53,7 +54,7 @@ Conferir (-not (Get-Process LaraSearch -ErrorAction Ignore)) 'nenhum processo fi
 
 Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $r = Autoteste
-Conferir ($r.total_antes -eq 21) 'instalar por cima preserva o índice'
+Conferir ($r.total_antes -eq 27) 'instalar por cima preserva o índice'
 
 Rodar "$env:LOCALAPPDATA\Programs\Lara Search\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 foreach ($i in 1..20) { if (-not (Test-Path $exe)) { break }; Start-Sleep 1 }

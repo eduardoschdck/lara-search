@@ -134,6 +134,23 @@ def discos() -> list[dict]:
     return sorted(achados, key=lambda d: (d["raiz"].lower() != sistema.lower(), d["raiz"].lower()))
 
 
+def meus_lugares() -> list[str]:
+    """Pasta do "Meus lugares" do Google Earth."""
+    p = Path.home() / "AppData" / "LocalLow" / "Google" / "GoogleEarth"
+    return [str(p)] if p.is_dir() else []
+
+
+def abrir_mapa(arquivo: str) -> bool:
+    """Falso se não houver programa associado a KML. Sem isto, o Windows perguntaria qual programa usar."""
+    programa, n = ctypes.create_unicode_buffer(1024), ctypes.c_uint32(1024)
+    r = ctypes.WinDLL("shlwapi").AssocQueryStringW(
+        0, 2, ctypes.c_wchar_p(os.path.splitext(arquivo)[1]), None, programa, ctypes.byref(n)  # 2 = ASSOCSTR_EXECUTABLE
+    )
+    if r != 0 or os.path.basename(programa.value).lower() in ("", "openwith.exe", "rundll32.exe"):
+        return False
+    return abrir_arquivo(arquivo)
+
+
 def pastas_ignoradas(raizes: list[str]) -> tuple[set[str], set[str]]:
     """Caminhos completos e nomes de pasta que não são percorridos. Tudo em minúsculas."""
     variaveis = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "TEMP", "TMP")
@@ -145,7 +162,7 @@ def pastas_ignoradas(raizes: list[str]) -> tuple[set[str], set[str]]:
         caminhos |= {os.path.join(raiz, n) for n in ("Program Files", "Program Files (x86)", "Windows.old")}
         if os.path.isdir(os.path.join(raiz, "Windows", "System32")):
             caminhos.add(os.path.join(raiz, "Windows"))
-    nomes = {"appdata", "$recycle.bin", "system volume information", "node_modules"}
+    nomes = {"appdata", "$recycle.bin", "system volume information", "node_modules", "myplaces.backup.kml"}
     return {os.path.normcase(os.path.normpath(c)) for c in caminhos}, nomes
 
 

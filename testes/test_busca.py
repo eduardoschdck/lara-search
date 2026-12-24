@@ -19,7 +19,8 @@ def destaque(r):
     return [t for t, d in r.trecho if d]
 
 
-COM_CPF = {"Contrato de compra.docx", "Recibo sem pontos.docx", "Procuração antiga.doc", "Clientes.xlsx", "Escritura.pdf"}
+COM_CPF = {"Contrato de compra.docx", "Recibo sem pontos.docx", "Procuração antiga.doc", "Clientes.xlsx", "Escritura.pdf",
+           "Documento escaneado.pdf", "Terrenos.kml", "Fazendas.kmz"}
 
 
 @pytest.mark.parametrize("q", ["123.456.789-09", "12345678909", "123 456 789 09", "CPF 123.456.789-09"])
@@ -46,7 +47,8 @@ def test_cnpj(base, q):
 @pytest.mark.parametrize("q", ["12345", "12.345"])
 def test_matricula(base, q):
     achados = nomes(base, q)
-    assert set(achados) == {"Escritura.pdf", "Certidão.pdf", "Imóveis.xlsx", "Procuração antiga.doc", "Protocolo.pdf"}
+    assert set(achados) == {"Escritura.pdf", "Certidão.pdf", "Imóveis.xlsx", "Procuração antiga.doc", "Protocolo.pdf",
+                            "Documento escaneado.pdf", "Terrenos.kml"}
     assert achados[-1] == "Protocolo.pdf"  # o único sem a palavra "matrícula" por perto
 
 
@@ -57,7 +59,8 @@ def test_matricula_com_rotulo_aceita_abreviacao(base):
 @pytest.mark.parametrize("q", ["joão silva", "JOAO SILVA", "João da Silva", "joã silv", "silva joão"])
 def test_nome_juntos_antes(base, q):
     achados = nomes(base, q)
-    assert set(achados) == {"Contrato de compra.docx", "Recibo sem pontos.docx", "Ata de reunião.docx", "Clientes.xlsx", "Escritura.pdf"}
+    assert set(achados) == {"Contrato de compra.docx", "Recibo sem pontos.docx", "Ata de reunião.docx", "Clientes.xlsx", "Escritura.pdf",
+                            "Terrenos.kml"}
     assert achados[-1] == "Ata de reunião.docx"  # nome e sobrenome em partes distantes
 
 
@@ -68,7 +71,7 @@ def test_nomes_distantes_mostram_os_dois_trechos(base):
 def test_aspas(base):
     assert set(nomes(base, '"joão silva"')) == {"Clientes.xlsx"}
     assert nomes(base, '"joão silv"') == []
-    assert set(nomes(base, "“João Pereira”")) == {"Contrato de compra.docx", "Escritura.pdf"}
+    assert set(nomes(base, "“João Pereira”")) == {"Contrato de compra.docx", "Escritura.pdf", "Terrenos.kml"}
 
 
 def test_todas_as_palavras(base):
@@ -107,8 +110,8 @@ def test_filtro_modificado_tipo_e_ordem(base):
     de, ate = periodo("intervalo", dia, de=dia, ate=dia)
     assert nomes(base, "12345", de=de, ate=ate) == ["Escritura.pdf"]
     assert set(nomes(base, "12345678909", tipo="word")) == {"Contrato de compra.docx", "Recibo sem pontos.docx", "Procuração antiga.doc"}
-    assert nomes(base, "joão pereira", ordem="recentes") == ["Contrato de compra.docx", "Escritura.pdf"]
-    assert nomes(base, "joão pereira", ordem="antigos") == ["Escritura.pdf", "Contrato de compra.docx"]
+    assert nomes(base, "joão pereira", ordem="recentes") == ["Terrenos.kml", "Contrato de compra.docx", "Escritura.pdf"]
+    assert nomes(base, "joão pereira", ordem="antigos") == ["Escritura.pdf", "Contrato de compra.docx", "Terrenos.kml"]
 
 
 def test_arquivos_nao_lidos(base):
@@ -116,7 +119,7 @@ def test_arquivos_nao_lidos(base):
     assert motivos == {
         "Danificado.docx": ("erro", "corrompido"), "Danificado.xls": ("erro", "corrompido"), "Danificado.pdf": ("erro", "corrompido"),
         "Vazio.pdf": ("erro", "vazio"), "Com senha.pdf": ("erro", "senha"), "Com senha.docx": ("erro", "senha"),
-        "Documento escaneado.pdf": ("ocr", None),
+        "Folha em branco.pdf": ("erro", "ilegivel"),
     }
 
 
@@ -132,11 +135,11 @@ def test_texto_estranho_nao_quebra(base, q):
 def test_total_e_paginas(base):
     total, p1 = buscar(base, "12345678909", limite=2)
     _, p2 = buscar(base, "12345678909", limite=10, pular=2)
-    assert total == 5 and len(p1) == 2 and len(p2) == 3 and not {r.id for r in p1} & {r.id for r in p2}
+    assert total == 8 and len(p1) == 2 and len(p2) == 6 and not {r.id for r in p1} & {r.id for r in p2}
 
 
 def test_nome_do_arquivo(base):
-    assert set(nomes(base, "", nome="contrato")) == {"Contrato de compra.docx", "Contrato social.docx"}
+    assert set(nomes(base, "", nome="contrato")) == {"Contrato de compra.docx", "Contrato social.docx", "Contrato de aluguel.docx"}
     assert nomes(base, "joao silva", nome="contr compra") == ["Contrato de compra.docx"]
     assert nomes(base, "", nome="procuracao .doc") == ["Procuração antiga.doc"]
     assert nomes(base, "", nome="silva") == []  # está no conteúdo, não no nome

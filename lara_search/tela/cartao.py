@@ -10,7 +10,7 @@ from . import textos
 from .estilo import CORES
 
 
-def _rotulo(texto, nome="", rico=False):
+def rotulo(texto, nome="", rico=False):
     r = QLabel(texto)
     r.setObjectName(nome)
     r.setWordWrap(True)
@@ -22,6 +22,7 @@ def _rotulo(texto, nome="", rico=False):
 class Cartao(QFrame):
     abrir = Signal(str)
     mostrar = Signal(str)
+    mapa = Signal(object)
 
     def __init__(self, r: Resultado, discos: list[dict]):
         super().__init__()
@@ -29,31 +30,38 @@ class Cartao(QFrame):
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 14, 18, 14)
         v.setSpacing(4)
-        v.addWidget(_rotulo(r.nome, "nome"))
+        v.addWidget(rotulo(textos.nome_arquivo(r.nome), "nome"))
         onde = [textos.TIPOS.get(r.tipo, r.tipo)]
         if r.local:
             onde.append(r.local)
-        v.addWidget(_rotulo("  ·  ".join(onde), "detalhe"))
-        onde_esta = _rotulo(f"Onde está: {textos.lugar(r.pasta, discos)}", "onde")
+        if r.escaneado:
+            onde.append("documento escaneado")
+        v.addWidget(rotulo("  ·  ".join(onde), "detalhe"))
+        onde_esta = rotulo(f"Onde está: {textos.lugar(r.pasta, discos)}", "onde")
         onde_esta.setToolTip(r.caminho)
         v.addWidget(onde_esta)
         criado = f"Criado em {textos.data(r.criado)}" + (" (aproximada)" if r.criado_aprox else "")
-        datas = _rotulo(f"Modificado em {textos.data(r.modificado)}  ·  {criado}", "detalhe")
+        datas = rotulo(f"Modificado em {textos.data(r.modificado)}  ·  {criado}", "detalhe")
         if r.criado_aprox:
             datas.setToolTip("Este arquivo não guarda a data em que foi criado.\nA data do computador muda quando ele é copiado.")
         v.addWidget(datas)
         if r.trecho:
-            v.addWidget(_rotulo(_destacar(r.trecho), "trecho", rico=True))
+            v.addWidget(rotulo(_destacar(r.trecho), "trecho", rico=True))
         elif r.estado in ("ok", "novo"):
-            v.addWidget(_rotulo("Encontrado no nome do arquivo.", "trecho"))
+            v.addWidget(rotulo("Encontrado no nome do arquivo.", "trecho"))
         if aviso := _aviso(r):
-            v.addWidget(_rotulo(aviso, "aviso"))
+            v.addWidget(rotulo(aviso, "aviso"))
         botoes = QHBoxLayout()
         botoes.setContentsMargins(0, 6, 0, 0)
         for texto, sinal in (("Abrir", self.abrir), ("Mostrar na pasta", self.mostrar)):
             b = QPushButton(texto)
             b.setAccessibleName(f"{texto}: {r.nome}")
             b.clicked.connect(lambda _=False, s=sinal: s.emit(r.caminho))
+            botoes.addWidget(b)
+        if r.lugar:
+            b = QPushButton("Ver no mapa")
+            b.setAccessibleName(f"Ver no mapa: {r.lugar[1] or r.nome}")
+            b.clicked.connect(lambda: self.mapa.emit(r))
             botoes.addWidget(b)
         botoes.addStretch()
         v.addLayout(botoes)
@@ -70,7 +78,7 @@ def _aviso(r: Resultado) -> str:
         motivo = textos.MOTIVOS.get(r.motivo, "Erro")
         return f"Encontrado pelo nome. O conteúdo não pôde ser lido: {motivo[0].lower()}{motivo[1:]}."
     if r.estado == "ocr":
-        return "Encontrado pelo nome. É um documento escaneado, e o texto dele ainda não foi lido."
+        return "Encontrado pelo nome. É um documento escaneado, e o texto dele ainda está na fila para ser lido."
     if r.estado == "novo":
         return "O conteúdo deste arquivo ainda não foi lido."
     if r.motivo == "parcial":

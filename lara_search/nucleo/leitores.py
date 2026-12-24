@@ -14,7 +14,9 @@ import python_calamine as calamine
 from defusedxml.ElementTree import iterparse, fromstring
 
 from .documento import Documento, ErroLeitura
+from .mapas import ler_mapa
 from .normalizar import zeros_perdidos
+from .vencimentos import MAX_POR_ARQUIVO
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
@@ -22,8 +24,11 @@ _MAX_XML = 600_000_000  # proteção contra arquivos compactados maliciosos
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
-def ler(caminho: str) -> Documento:
-    """Lê um arquivo. Problemas conhecidos viram ErroLeitura com um código."""
+def ler(caminho: str, escaneadas: dict[int, str] | None = None) -> Documento:
+    """Lê um arquivo. Problemas conhecidos viram ErroLeitura com um código.
+
+    "escaneadas" é o texto das páginas que o OCR já leu.
+    """
     ext = Path(caminho).suffix.lower()
     try:
         with open(caminho, "rb") as f:
@@ -31,7 +36,9 @@ def ler(caminho: str) -> Documento:
         if not inicio:
             raise ErroLeitura("vazio")
         if ext == ".pdf":
-            return _pdf(caminho)
+            return _pdf(caminho, escaneadas or {})
+        if ext in (".kml", ".kmz"):
+            return ler_mapa(caminho)
         ole = inicio.startswith(_OLE)
         if ole and _ole_com_senha(caminho):
             raise ErroLeitura("senha")
@@ -179,6 +186,7 @@ def _excel(caminho, ole) -> Documento:
 def _ler_aba(doc, aba, n_aba) -> bool:
     primeira = aba.start[1]
     colunas_matricula: set[int] = set()
+    colunas_fim: set[int] = set()
     for i, linha in enumerate(aba.iter_rows(), 1):
         for j, valor in enumerate(linha, primeira + 1):
             if valor == "" or valor is None:
@@ -188,6 +196,12 @@ def _ler_aba(doc, aba, n_aba) -> bool:
                 continue
             if i <= 15 and isinstance(valor, str) and len(valor) < 40 and re.search(r"\bmatr", valor, re.I):
                 colunas_matricula.add(j)
+            if i <= 15 and isinstance(valor, str) and len(valor) < 40 and re.search(r"\b(vencimento|vence|validade)\b", valor, re.I):
+                colunas_fim.add(j)
+            if j in colunas_fim and isinstance(valor, dt.date) and 1990 <= valor.year <= 2100:
+                dia = f"{valor:%Y-%m-%d}"
+                if dia in doc.datas or len(doc.datas) < MAX_POR_ARQUIVO:
+                    doc.datas.setdefault(dia, " | ".join(t for v in linha if v not in ("", None) and (t := _celula(v)))[:150])
             solto = texto.strip()
             if solto.isdigit():
                 doc.extras.update(zeros_perdidos(solto))
@@ -304,7 +318,17 @@ def _limpar_doc(s: str) -> str:
 # ---------- PDF ----------
 
 
-def _pdf(caminho) -> Documento:
+def _tem_imagem_grande(pagina) -> bool:
+    """Página escaneada que só tem por cima um carimbo ou a assinatura digital em texto."""
+    largura, altura = pagina.get_size()
+    for obj in pagina.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE]):
+        e, b, d, c = obj.get_bounds()
+        if (d - e) * (c - b) > largura * altura / 2:
+            return True
+    return False
+
+
+def _pdf(caminho, escaneadas) -> Documento:
     try:
         pdf = pdfium.PdfDocument(caminho)
     except pdfium.PdfiumError as e:
@@ -318,14 +342,17 @@ def _pdf(caminho) -> Documento:
                 pagina_texto = pagina.get_textpage()
                 texto = pagina_texto.get_text_range()
                 pagina_texto.close()
+                letras = sum(c.isalnum() for c in texto)
+                escaneada = letras < 5 or (letras < 400 and _tem_imagem_grande(pagina))
                 pagina.close()
             except pdfium.PdfiumError:
                 falhas += 1
                 continue
             # O pdfium marca assim a palavra dividida no fim da linha.
             texto = re.sub(r"[\ufffe\x02]\s*", "", texto).replace("\r\n", "\n")
-            if sum(c.isalnum() for c in texto) < 5:
+            if escaneada:
                 doc.paginas_sem_texto.append(n + 1)
+                texto = "\n".join(t for t in (texto.strip(), escaneadas.get(n + 1, "")) if t)
             if not doc.juntar(texto, n + 1):
                 break
         if falhas:
@@ -424,12 +451,16 @@ class _TextoHtml(HTMLParser):
             self.saida.append(dados)
 
 
+def texto_html(texto: str) -> str:
+    p = _TextoHtml()
+    p.feed(texto)
+    p.close()
+    return "".join(p.saida)
+
+
 def _html(dados: bytes) -> str:
     try:
         texto = dados.decode("utf-16" if dados[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
     except UnicodeDecodeError:
         texto = dados.decode("cp1252", "replace")
-    p = _TextoHtml()
-    p.feed(texto)
-    p.close()
-    return "".join(p.saida)
+    return texto_html(texto)

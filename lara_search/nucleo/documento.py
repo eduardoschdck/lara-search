@@ -6,9 +6,10 @@ from array import array
 from bisect import bisect_right
 from dataclasses import dataclass, field
 
+from . import vencimentos
 from .normalizar import PREFIXO_MATRICULA, dobrar, limpar, marcas_matricula, separar
 
-VERSAO_LEITOR = 1
+VERSAO_LEITOR = 2
 MAX_LETRAS = 20_000_000  # acima disso o arquivo é lido em parte
 
 
@@ -25,10 +26,11 @@ class Documento:
     """Texto com a posição de cada pedaço (página, ou aba/linha/coluna)."""
 
     criado: float | None = None
-    unidade: str = ""  # "", "pagina" ou "celula"
-    abas: list[str] = field(default_factory=list)
+    unidade: str = ""  # "", "pagina", "celula" ou "item"
+    abas: list = field(default_factory=list)  # nomes das abas ou, nos mapas, [nome, pasta, latitude, longitude]
     paginas_sem_texto: list[int] = field(default_factory=list)
     extras: set[str] = field(default_factory=set)
+    datas: dict = field(default_factory=dict)  # vencimentos de planilha: data -> trecho
     parcial: bool = False
 
     def __post_init__(self):
@@ -75,7 +77,14 @@ class Documento:
             "parcial": self.parcial,
             "paginas_sem_texto": self.paginas_sem_texto,
             "vazio": not termos,
+            "vencimentos": self._vencimentos(texto),
         }
+
+
+    def _vencimentos(self, texto) -> list[tuple[str, bool, str]]:
+        achados = {d: (d, calculada, vencimentos.trecho(texto, pos)) for d, calculada, pos in vencimentos.achar(texto)}
+        achados.update((d, (d, False, t)) for d, t in self.datas.items())
+        return list(achados.values())
 
 
 def marcar_matricula(numero: str) -> str:
@@ -86,25 +95,54 @@ def abrir_texto(blob: bytes) -> str:
     return zlib.decompress(blob).decode("utf-8")
 
 
-def localizar(blob: bytes, posicao: int) -> str:
-    """Diz onde fica uma posição do texto: 'Página 3' ou 'Aba "2023", célula B14'."""
-    mapa = zlib.decompress(blob)
-    tam = int.from_bytes(mapa[:4], "little")
-    cabeca = json.loads(mapa[4 : 4 + tam])
-    n = cabeca["n"]
-    if not n:
-        return ""
-    colunas = []
-    for i in range(4):
-        v = array("I")
-        base = 4 + tam + i * n * v.itemsize
-        v.frombytes(mapa[base : base + n * v.itemsize])
-        colunas.append(v)
-    i = max(0, bisect_right(colunas[0], posicao) - 1)
-    a, b, c = (col[i] for col in colunas[1:])
-    if cabeca["u"] == "pagina":
-        return f"Página {a}"
-    return f'Aba "{cabeca["abas"][a]}", célula {letra_coluna(c)}{b}'
+class Mapa:
+    """Diz a que página, célula ou item pertence cada posição do texto."""
+
+    def __init__(self, blob: bytes):
+        mapa = zlib.decompress(blob)
+        tam = int.from_bytes(mapa[:4], "little")
+        cabeca = json.loads(mapa[4 : 4 + tam])
+        self.unidade, self.abas, n = cabeca["u"], cabeca["abas"], cabeca["n"]
+        self._colunas = []
+        for i in range(4):
+            v = array("I")
+            base = 4 + tam + i * n * v.itemsize
+            v.frombytes(mapa[base : base + n * v.itemsize])
+            self._colunas.append(v)
+
+    def _indice(self, posicao: int) -> int:
+        return max(0, bisect_right(self._colunas[0], posicao) - 1)
+
+    def onde(self, posicao: int) -> tuple[int, int, int] | None:
+        """(página, -, -), (aba, linha, coluna) ou (item, -, -)."""
+        if not self._colunas[0]:
+            return None
+        i = self._indice(posicao)
+        return tuple(c[i] for c in self._colunas[1:])
+
+    def descrever(self, posicao: int) -> str:
+        """'Página 3', 'Aba "2023", célula B14' ou 'Item "Sítio", pasta Clientes'."""
+        if not (o := self.onde(posicao)):
+            return ""
+        a, b, c = o
+        if self.unidade == "pagina":
+            return f"Página {a}"
+        if self.unidade == "item":
+            nome, pasta = self.abas[a][:2]
+            return f'Item "{nome or "sem nome"}"' + (f", pasta {pasta}" if pasta else "")
+        return f'Aba "{self.abas[a]}", célula {letra_coluna(c)}{b}'
+
+    def bloco(self, posicao: int, tamanho: int) -> tuple[int, int] | None:
+        """Começo e fim da linha da planilha ou do item do mapa. None nos outros documentos."""
+        if self.unidade not in ("celula", "item") or not self._colunas[0]:
+            return None
+        inicios, a, b, _ = self._colunas
+        i = f = self._indice(posicao)
+        while i and (a[i - 1], b[i - 1]) == (a[f], b[f]):
+            i -= 1
+        while f < len(inicios) and (a[f], b[f]) == (a[i], b[i]):
+            f += 1
+        return inicios[i], inicios[f] if f < len(inicios) else tamanho
 
 
 def letra_coluna(n: int) -> str:

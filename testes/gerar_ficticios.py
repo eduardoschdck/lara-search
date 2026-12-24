@@ -8,6 +8,7 @@ import io
 import os
 import shutil
 import sys
+import zipfile
 from pathlib import Path
 
 import docx
@@ -62,10 +63,29 @@ def pdf(caminho, paginas):
     c.save()
 
 
-def escaneado(caminho, texto):
-    img = Image.new("RGB", (1240, 1754), "white")
-    ImageDraw.Draw(img).text((100, 100), texto, fill="black", font_size=36)
-    img.save(caminho, "PDF", resolution=150)
+def escaneado(caminho, *paginas, giro=0):
+    """Páginas que são só imagem, como as de um scanner."""
+    imagens = []
+    for texto in paginas:
+        img = Image.new("RGB", (2480, 3508), "white")
+        ImageDraw.Draw(img).text((200, 200), texto, fill="black", font_size=60, spacing=30)
+        imagens.append(img.rotate(giro, expand=True))
+    imagens[0].save(caminho, "PDF", resolution=300, save_all=True, append_images=imagens[1:])
+
+
+KML = '''<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Terrenos</name>
+<Folder><name>Clientes</name>
+<Placemark><name>Matrícula 12.345</name><description><![CDATA[<b>Sítio</b> de João Pereira da Silva<br>CPF 123.456.789-09]]></description>
+<Polygon><outerBoundaryIs><LinearRing><coordinates>-48.5,-27.6,0 -48.4,-27.6,0 -48.4,-27.5,0 -48.5,-27.5,0 -48.5,-27.6,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><name>Chácara Fictícia</name><gx:balloonVisibility>1</gx:balloonVisibility><Point><coordinates>-49.25,-25.43,0</coordinates></Point></Placemark>
+</Folder>
+<Placemark><name>Sem lugar</name><description>Anotação de Eulália</description></Placemark>
+</Document></kml>'''
+
+
+def vencimento_ficticio(dias: int) -> dt.date:
+    return dt.date.today() + dt.timedelta(days=dias)
 
 
 def data_arquivo(caminho, ano, mes, dia):
@@ -112,7 +132,20 @@ def gerar(raiz: Path):
     (outros / "Declaração copiada.docx").write_bytes((outros / "original.docx").read_bytes())
     (outros / "original.docx").unlink()
 
-    escaneado(outros / "Documento escaneado.pdf", "Procuração de Osvaldo Escaneado")
+    escaneado(outros / "Documento escaneado.pdf", "PROCURAÇÃO\nOutorgante: Osvaldo Escaneado",
+              f"Inscrito no CPF {CPF}\nImóvel de matrícula 12.345")
+    escaneado(outros / "Folha em branco.pdf", "")
+
+    (imoveis / "Terrenos.kml").write_text(KML, "utf-8")
+    with zipfile.ZipFile(imoveis / "Fazendas.kmz", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("doc.kml", KML.replace("Matrícula 12.345", "Fazenda Boa Fictícia").replace("João Pereira da Silva", "Eulália"))
+
+    pdf(imoveis / "Certidão com prazo.pdf", [[
+        "Certidão negativa do imóvel de matr. 98765.", f"Emitida em {vencimento_ficticio(-20):%d/%m/%Y}.", "Válida por 30 (trinta) dias."]])
+    word(contratos / "Contrato de aluguel.docx", [
+        "Contrato de locação. Locatária: Zuleica Fictícia Prado.", f"O contrato tem vigência até {vencimento_ficticio(60):%d/%m/%Y}."])
+    excel(planilhas / "Seguros.xlsx", {"Apólices": {
+        "A1": "Cliente", "B1": "Vencimento", "A2": "Eulália Fictícia", "B2": vencimento_ficticio(5), "A3": "Gumercindo Fictício", "B3": vencimento_ficticio(-400)}})
     (outros / "Danificado.docx").write_bytes(b"PK\x03\x04 isto nao e um documento")
     (outros / "Danificado.xls").write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600)
     (outros / "Danificado.pdf").write_bytes(b"%PDF-1.4 quebrado")

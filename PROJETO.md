@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. O usuário final é o pai do desenvolvedor: idoso, não técnico, sem dificuldade de visão, audição ou mouse.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.4.0 lê todos os discos internos, mostra o progresso, onde está lendo e onde está cada arquivo, avisa quando termina, busca também só pelo nome do arquivo e ordena por nome. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.5.0 lê todos os discos internos, mostra o progresso, onde está lendo e onde está cada arquivo, avisa quando termina, busca também só pelo nome do arquivo e ordena por nome. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
 
 ## Como trabalhar neste projeto
 
@@ -55,7 +55,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 | Word .doc | Leitor próprio sobre `olefile` | Não depende de abrir o Word. Reserva: Word instalado, só no Windows |
 | Excel .xlsx e .xls | `python-calamine` | Um leitor para os dois formatos |
 | PDF | `pypdfium2` | Rápido e com licença permissiva (o PyMuPDF é AGPL) |
-| OCR | Tesseract com português, incluído no instalador | Funciona offline |
+| OCR | Tesseract pelo pacote `tesserocr`, com `lara_search/ocr/por.traineddata` (tessdata_fast) | Funciona offline e dentro do próprio processo leitor, sem outro programa |
 | Instalador | PyInstaller (pasta) + Inno Setup, no GitHub Actions com Windows | Instala por usuário, sem senha de administrador |
 
 ### Processos
@@ -80,6 +80,16 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - Campo "Nome do arquivo" é opcional e soma com o principal: o arquivo precisa atender aos dois. Arquivo novo já é achado pelo nome antes de ser lido.
 - Ordem alfabética sem acentos e com "2" antes de "10" (`ordem_nome`).
 - Ordem por relevância: palavras juntas primeiro, separadas depois.
+
+### Escaneados, mapas, vencimentos e ficha
+
+- OCR (`ocr.py`): uma página por tarefa, na tabela `ocr` (texto vazio = nada reconhecido, nulo = falta ler). Só começa quando não há arquivo pendente. Pronta a última página, o arquivo volta para a fila e é gravado com tudo junto. Página com até 400 letras e uma imagem que ocupa mais da metade também passa pelo OCR (carimbo de assinatura digital).
+- Correção de números do OCR só quando os dígitos verificadores conferem.
+- O Tesseract não aceita acento no caminho no Windows: o leitor entra na pasta do idioma e usa caminho relativo.
+- Mapas (`mapas.py`): um registro por arquivo, com posição por item. "Ver no mapa" grava uma cópia só do item em `ver no mapa.kml`, na pasta do índice, e nunca toca no original. "Meus lugares" é lido em `AppData\LocalLow\Google\GoogleEarth`.
+- Vencimentos (`vencimentos.py`): só data com palavra de vencimento junto. Prazo ("válida por 30 dias") só vira data se houver um único começo claro; aparece como "calculada". Na dúvida, não mostra. A tela sempre pede para conferir.
+- Ficha (`ficha.py`): CPF, CNPJ ou matrícula. Mostra o que aparece por perto, sem afirmar quem é dono.
+- O esquema do banco muda por `_MUDANCAS` em `indice.py`, sem apagar o índice existente.
 
 ### Datas
 
@@ -117,8 +127,8 @@ Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; 
 - [x] 1. Word, Excel e PDF com texto em uma pasta, busca e filtros de data, no Mac
 - [ ] 2. Versão de teste instalável no Windows
 - [ ] 3. Computador inteiro, atualização automática, pen drives e diagnóstico
-- [ ] 4. OCR dos PDFs escaneados
-- [ ] 5. Google Earth
+- [ ] 4. OCR dos PDFs escaneados (feito na 0.5.0, falta o ok)
+- [ ] 5. Google Earth (feito na 0.5.0, falta o ok)
 - [ ] 6. Instalador final e guia de uma página
 
 ## Medições

@@ -106,9 +106,36 @@ def test_arquivo_so_na_nuvem_nao_e_aberto(tmp_path):
     assert ctypes.WinDLL("kernel32").SetFileAttributesW(ctypes.c_wchar_p(str(f)), 0x1000)  # OFFLINE
     l = Leitor()
     try:
-        l.pedir(1, str(f))
+        l.pedir(1, ("ler", str(f), {}))
         while (r := l.receber()) is None:
             time.sleep(0.05)
     finally:
         l.encerrar()
     assert r == ("erro", "nuvem")
+
+
+def test_ocr_em_pasta_com_acento(tmp_path):
+    """O programa pode estar em C:\\Users\\José, e o Tesseract não aceita acento no caminho."""
+    import shutil
+
+    from lara_search.nucleo import ocr
+
+    from .gerar_ficticios import escaneado
+
+    pasta = tmp_path / "José Ção"
+    shutil.copytree(ocr.PASTA_IDIOMA, pasta / "ocr")
+    escaneado(pasta / "a.pdf", "Contrato de Anacleto")
+    codigo = (
+        "import sys; from pathlib import Path; from lara_search.nucleo import ocr;"
+        "ocr.PASTA_IDIOMA = Path(sys.argv[1]); print('Anacleto' in ocr.ler_pagina(sys.argv[2], 1))"
+    )
+    r = subprocess.run([sys.executable, "-c", codigo, str(pasta / "ocr"), str(pasta / "a.pdf")], capture_output=True, text=True)
+    assert r.stdout.strip() == "True", r.stderr[-500:]
+
+
+def test_sem_programa_de_mapas_nao_pergunta(tmp_path):
+    """No GitHub não há Google Earth: tem de responder que não abriu, sem a janela "Abrir com"."""
+    from lara_search.plataforma import abrir_mapa
+
+    (tmp_path / "a.kml").write_text("<kml/>")
+    assert abrir_mapa(str(tmp_path / "a.kml")) is False

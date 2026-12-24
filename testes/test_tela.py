@@ -15,7 +15,8 @@ from lara_search.tela.janela import POR_VEZ, Janela
 
 
 class _IndexadorFalso:
-    andamento = {"fase": "pronto", "pasta": None, "onde": "", "discos": [{"id": "1", "raiz": "/", "nome": "Dados (D:)"}], "total": 40, "pendentes": 0, "erros": 0, "escaneados": 0}
+    andamento = {"fase": "pronto", "pasta": None, "onde": "", "discos": [{"id": "1", "raiz": "/", "nome": "Dados (D:)"}], "total": 40, "pendentes": 0, "erros": 0, "escaneados": 0,
+                 "paginas": 0, "paginas_faltam": 0}
 
     def conferir(self):
         return self.andamento
@@ -144,3 +145,78 @@ def test_nome_do_arquivo_e_ordem(janela):
     janela.campo.setText("")
     janela.procurar()
     assert janela._ultima is None
+
+
+@pytest.fixture
+def janela_cheia(janela, base, tmp_path_factory):
+    """A janela com o índice dos arquivos fictícios."""
+    janela._banco = janela._buscador._banco = tmp_path_factory.mktemp("cheia") / "i.db"
+    import sqlite3
+
+    destino = sqlite3.connect(janela._banco)
+    base.backup(destino)
+    destino.close()
+    janela._contagem = None
+    janela._andamento()
+    return janela
+
+
+def test_ficha_na_tela(janela_cheia):
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    j = janela_cheia
+    j.campo.setText("joão")
+    j.procurar()
+    j.esperar(lambda: "encontrado" in j.total.text())
+    assert not j.botao_ficha.isVisible()
+    j.campo.setText("123.456.789-09")
+    j.procurar()
+    j.esperar(j.botao_ficha.isVisible)
+    assert j.botao_ficha.text() == "Ver ficha: CPF 123.456.789-09"
+    j.botao_ficha.click()
+    f = j._janela_ficha
+    j.esperar(lambda: len(f.findChildren(Cartao)) == 8)
+    assert any(r.text().startswith("João Pereira da Silva") for r in f.findChildren(QLabel))
+    next(b for b in f.findChildren(QPushButton) if b.text().startswith("Matrícula 12.345")).click()
+    j.esperar(lambda: j._janela_ficha is not f and len(j._janela_ficha.findChildren(Cartao)) == 6)
+    j._janela_ficha.close()
+    assert j._janela_ficha is None
+
+
+def test_ver_no_mapa(janela_cheia, monkeypatch):
+    from lara_search.tela import janela as modulo
+
+    abertos, enderecos = [], []
+    monkeypatch.setattr(modulo, "abrir_mapa", lambda p: abertos.append(open(p, encoding="utf-8").read()) or len(abertos) == 1)
+    monkeypatch.setattr(modulo.QDesktopServices, "openUrl", lambda u: enderecos.append(u.toString()))
+    con = indice.abrir(janela_cheia._banco, leitura=True)
+    r = next(r for r in indice.buscar(con, "sitio pereira")[1])
+    con.close()
+    janela_cheia._ver_no_mapa(r)
+    assert "Polygon" in abertos[0] and not enderecos
+    janela_cheia._ver_no_mapa(r)  # sem programa instalado: só a coordenada, sem nome nem matrícula
+    assert enderecos == ["https://www.google.com/maps/search/?api=1&query=-27.55,-48.45"]
+
+
+def test_vencimentos_na_tela(janela_cheia):
+    from lara_search.tela.vencimentos import JanelaVencimentos
+
+    assert janela_cheia.vencimentos.text() == "Vencimentos (2)"
+    d = JanelaVencimentos(janela_cheia, janela_cheia._banco, [])
+    assert d.tabela.rowCount() == 2 and d.tabela.item(0, 1).text() == "faltam 5 dias"
+    assert d.tabela.item(1, 1).text() == "faltam 10 dias (calculada)"
+    abertos = []
+    d.abrir.connect(abertos.append)
+    d._dos_arquivos[0].click()
+    assert abertos and abertos[0].endswith("Seguros.xlsx")
+    d.periodo.setCurrentIndex(3)
+    assert d.tabela.rowCount() == 0 and not d._dos_arquivos[0].isEnabled()
+    d.periodo.setCurrentIndex(5)
+    assert d.tabela.rowCount() == 4
+    d.close()
+
+
+def test_progresso_dos_escaneados():
+    a = {"fase": "lendo", "total": 10, "pendentes": 0, "paginas": 200, "paginas_faltam": 150, "onde": ""}
+    assert textos.trabalhando(a) and textos.porcentagem(a) == 25
+    assert textos.progresso(a).startswith("Lendo os documentos escaneados: página 50 de 200 (25%)")

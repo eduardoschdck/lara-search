@@ -82,7 +82,7 @@ def test_subpasta_sem_acesso_preserva_o_indice(con, tmp_path):
 
 def _servir_com_defeito(canal):
     while True:
-        caminho = os.path.basename(canal.recv())
+        caminho = os.path.basename(canal.recv()[1])
         if "trava" in caminho:
             time.sleep(60)
         if "cai" in caminho:
@@ -135,9 +135,9 @@ def test_processo_completo(tmp_path):
         fim = time.time() + 60
         while time.time() < fim and not (ix.conferir()["fase"] == "pronto" and ix.andamento["total"]):
             time.sleep(0.1)
-        assert ix.andamento["fase"] == "pronto" and ix.andamento["pendentes"] == 0 and ix.andamento["erros"] == 6
+        assert ix.andamento["fase"] == "pronto" and ix.andamento["pendentes"] == 0 and ix.andamento["erros"] == 7
         con = indice.abrir(dados / "indice.db", leitura=True)
-        assert buscar(con, "12345678909")[0] == 5
+        assert buscar(con, "12345678909")[0] == 8
         con.close()
     finally:
         ix.encerrar()
@@ -222,7 +222,7 @@ def test_leitor_nao_abre_arquivo_da_nuvem(tmp_path, monkeypatch):
     respostas = []
 
     class Canal:
-        pedidos = [str(tmp_path / "a.docx")]
+        pedidos = [("ler", str(tmp_path / "a.docx"), {})]
         send = staticmethod(respostas.append)
 
         def recv(self):

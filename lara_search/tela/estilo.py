@@ -33,6 +33,8 @@ QLabel#total { font-size: 17px; font-weight: 600; }
 QLabel#mensagem { background: @FUNDO; color: @TEXTO_SUAVE; font-size: 17px; padding: 40px; }
 QFrame#cartao { background: #ffffff; border: 1px solid @LINHA; border-radius: 8px; }
 QLabel#nome { font-size: 17px; font-weight: 600; }
+QLabel#titulo { font-size: 22px; font-weight: 600; }
+QLabel#secao { font-size: 16px; font-weight: 600; color: @VERDE_ESCURO; padding-top: 8px; }
 QLabel#detalhe { color: @TEXTO_SUAVE; font-size: 14px; }
 QLabel#onde { color: @VERDE_ESCURO; font-size: 14px; }
 QLabel#trecho { padding: 4px 0; }
@@ -45,6 +47,7 @@ QPushButton { background: #ffffff; color: @VERDE_ESCURO; border: 1px solid @BORD
 QPushButton:hover { background: @VERDE_CLARO; border-color: @VERDE; }
 QPushButton:focus { border: 2px solid @VERDE; padding: 6px 15px; }
 QPushButton:disabled { color: @BORDA; border-color: @LINHA; }
+QPushButton#destaque { background: @VERDE_CLARO; border-color: @VERDE; font-weight: 600; }
 QPushButton#principal { background: @VERDE; border-color: @VERDE; color: #ffffff; font-size: 17px; font-weight: 600; padding: 9px 28px; }
 QPushButton#principal:hover { background: @VERDE_ESCURO; }
 QComboBox, QDateEdit { min-height: 30px; }

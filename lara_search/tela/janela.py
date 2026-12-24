@@ -4,19 +4,23 @@ import datetime as dt
 import os
 import time
 from dataclasses import replace
+from pathlib import Path
 
-from PySide6.QtCore import QDate, QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QDate, QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
     QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..nucleo import indice, registro
+from ..nucleo import ficha, indice, mapas, registro
 from ..nucleo.consulta import interpretar
 from ..nucleo.indice import Filtro
-from ..plataforma import abrir_arquivo, mostrar_na_pasta
+from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
 from . import textos
 from .cartao import Cartao
+from .ficha import JanelaFicha
+from .vencimentos import PERIODOS, JanelaVencimentos, intervalo
 
 POR_VEZ = 30
 
@@ -48,12 +52,15 @@ class _Buscador(QObject):
 
     pronto = Signal(int, int, list, bool, bool)  # pedido, total, resultados, continuação, fim
     falhou = Signal(int)
+    ha_ficha = Signal(int, object, int)  # pedido, de quem, quantos arquivos
+    ficha_pronta = Signal(object, object)  # de quem, ficha (ou None se falhou)
 
     def __init__(self, banco):
         super().__init__()
         self._banco = banco
         self._con = None
         self.atual = 0  # último pedido da tela; os anteriores são abandonados
+        self.ficha_atual = None
 
     @Slot(int, str, object, int)
     def buscar(self, pedido, texto, filtro, pular):
@@ -72,13 +79,27 @@ class _Buscador(QObject):
                     self.pronto.emit(pedido, total, lote, continua, False)
                     lote, continua, desde = [], True, time.monotonic()
             self.pronto.emit(pedido, total, lote, continua, True)
+            if not pular and (alvo := ficha.identificar(texto)) and (n := ficha.quantos(self._con, alvo)):
+                self.ha_ficha.emit(pedido, alvo, n)
         except Exception as e:
             registro.excecao("busca", e)
             self.falhou.emit(pedido)
 
+    @Slot(object)
+    def montar_ficha(self, alvo):
+        try:
+            if self._con is None:
+                self._con = indice.abrir(self._banco, leitura=True)
+            f = ficha.montar(self._con, alvo, lambda: self.ficha_atual != alvo)
+            self.ficha_pronta.emit(alvo, f)
+        except Exception as e:
+            registro.excecao("ficha", e)
+            self.ficha_pronta.emit(alvo, None)
+
 
 class Janela(QMainWindow):
     _pedir = Signal(int, str, object, int)
+    _pedir_ficha = Signal(object)
 
     def __init__(self, banco, indexador):
         super().__init__()
@@ -98,6 +119,10 @@ class Janela(QMainWindow):
         self._pedir.connect(self._buscador.buscar)
         self._buscador.pronto.connect(self._chegou)
         self._buscador.falhou.connect(self._falhou)
+        self._buscador.ha_ficha.connect(self._ha_ficha)
+        self._pedir_ficha.connect(self._buscador.montar_ficha)
+        self._buscador.ficha_pronta.connect(self._ficha_pronta)
+        self._janela_ficha = None
         self._linha.start()
 
         self._relogio = QTimer(self)
@@ -143,6 +168,10 @@ class Janela(QMainWindow):
         linha.addWidget(botao, 0, 2)
         linha.addWidget(QLabel("Nome do arquivo"), 1, 0)
         linha.addWidget(self.nome, 1, 1)
+        self.vencimentos = QPushButton("Vencimentos")
+        self.vencimentos.clicked.connect(self._mostrar_vencimentos)
+        self._contagem = None
+        linha.addWidget(self.vencimentos, 1, 2)
         linha.setColumnStretch(1, 1)
         t.addLayout(linha)
 
@@ -162,7 +191,7 @@ class Janela(QMainWindow):
             d.setAccessibleName(nome)
         self.ate_rotulo = QLabel("até")
         self.tipo = self._combo(
-            [("Todos os tipos", None), ("Word", "word"), ("Excel", "excel"), ("PDF", "pdf")], "Tipo de arquivo")
+            [("Todos os tipos", None), ("Word", "word"), ("Excel", "excel"), ("PDF", "pdf"), ("Mapas", "mapa")], "Tipo de arquivo")
         self.limpar = QPushButton("Limpar filtros")
         for w in (self.campo_data, self.quando, self.ano, self.de, self.ate_rotulo, self.ate, self.tipo, self.limpar):
             filtros.addWidget(w)
@@ -180,6 +209,11 @@ class Janela(QMainWindow):
             [("Mais relevantes primeiro", "relevancia"), ("Mais recentes primeiro", "recentes"),
              ("Mais antigos primeiro", "antigos"), ("Nome, de A a Z", "nome_az"), ("Nome, de Z a A", "nome_za")], "Ordem")
         b.addWidget(self.total)
+        self.botao_ficha = QPushButton("", objectName="destaque")
+        self.botao_ficha.clicked.connect(lambda: self._abrir_ficha(self._alvo))
+        self.botao_ficha.hide()
+        b.addSpacing(12)
+        b.addWidget(self.botao_ficha)
         b.addStretch()
         b.addWidget(self.ordem)
         self.barra = barra
@@ -288,6 +322,7 @@ class Janela(QMainWindow):
         self._ultima = (texto, self._filtro())
         self._novo_pedido()
         self.total.setText("Buscando…")
+        self.botao_ficha.hide()
         self.barra.show()
         self._pedir.emit(self._pedido, *self._ultima, 0)
 
@@ -337,6 +372,7 @@ class Janela(QMainWindow):
             c = Cartao(r, self._estado_atual["discos"])
             c.abrir.connect(self._abrir)
             c.mostrar.connect(self._mostrar)
+            c.mapa.connect(self._ver_no_mapa)
             self._itens.insertWidget(self._itens.count() - 2, c)
         self._mostrados += len(lista)
         self.mais.setEnabled(True)
@@ -346,6 +382,65 @@ class Janela(QMainWindow):
     def _falhou(self, pedido):
         if pedido == self._pedido:
             self._mensagem("Não foi possível fazer esta busca. Tente de novo em alguns instantes.")
+
+    # ---------- ficha ----------
+
+    @Slot(int, object, int)
+    def _ha_ficha(self, pedido, alvo, n):
+        if pedido == self._pedido:
+            self._alvo = alvo
+            self.botao_ficha.setText(f"Ver ficha: {alvo.titulo}")
+            self.botao_ficha.setToolTip(f"Junta tudo que há sobre este número, {textos.em_arquivos(n)}")
+            self.botao_ficha.show()
+
+    def _abrir_ficha(self, alvo):
+        if self._janela_ficha is not None:
+            self._janela_ficha.close()
+        j = self._janela_ficha = JanelaFicha(self, alvo)
+        j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        j.abrir.connect(self._abrir)
+        j.mostrar.connect(self._mostrar)
+        j.mapa.connect(self._ver_no_mapa)
+        j.outra.connect(self._abrir_ficha)
+        j.finished.connect(lambda _, esta=j: self._fechou_ficha(esta))
+        self._buscador.ficha_atual = alvo
+        self._pedir_ficha.emit(alvo)
+        j.open()
+
+    def _fechou_ficha(self, j):
+        if self._janela_ficha is j:
+            self._janela_ficha = self._buscador.ficha_atual = None
+
+    @Slot(object, object)
+    def _ficha_pronta(self, alvo, f):
+        j = self._janela_ficha
+        if j is None or j.alvo != alvo:
+            return
+        if f is None:
+            j.falhou()
+        else:
+            j.preencher(f, self._estado_atual["discos"], not self._terminou())
+
+    # ---------- vencimentos ----------
+
+    def _mostrar_vencimentos(self):
+        d = JanelaVencimentos(self, self._banco, self._estado_atual["discos"])
+        d.abrir.connect(self._abrir)
+        d.mostrar.connect(self._mostrar)
+        d.exec()
+        d.deleteLater()
+
+    def _contar_vencimentos(self, a):
+        """Só conta de novo quando algo mudou no índice ou virou o dia."""
+        agora = (a["total"], a["pendentes"], a["paginas_faltam"], dt.date.today())
+        if agora == self._contagem:
+            return
+        self._contagem = agora
+        con = indice.abrir(self._banco, leitura=True)
+        n = indice.quantos_vencem(con, *intervalo(PERIODOS[0], dt.date.today()))
+        con.close()
+        self.vencimentos.setText(f"Vencimentos ({textos.numero(n)})" if n else "Vencimentos")
+        self.vencimentos.setToolTip("Datas de vencimento achadas nos documentos. O número é o que vence em 30 dias.")
 
     def _mensagem(self, texto, barra=False):
         r = QLabel(texto, objectName="mensagem", alignment=Qt.AlignmentFlag.AlignCenter)
@@ -362,6 +457,18 @@ class Janela(QMainWindow):
     def _mostrar(self, caminho):
         if self._existe(caminho):
             mostrar_na_pasta(caminho)
+
+    def _ver_no_mapa(self, r):
+        n, nome, lat, lon = r.lugar
+        # Uma cópia só com este item, na pasta protegida do índice. O arquivo da pessoa não é tocado.
+        copia = Path(self._banco).parent / "ver no mapa.kml"
+        try:
+            copia.write_text(mapas.recortar(r.caminho, n, nome, (lat, lon)), "utf-8")
+            abriu = abrir_mapa(str(copia))
+        except OSError:
+            abriu = False
+        if not abriu:  # sem programa de mapas: só a coordenada vai para o navegador
+            QDesktopServices.openUrl(QUrl(f"https://www.google.com/maps/search/?api=1&query={lat},{lon}"))
 
     def _existe(self, caminho) -> bool:
         if os.path.exists(caminho):
@@ -381,6 +488,7 @@ class Janela(QMainWindow):
         self.estado.mostrar(textos.rodape(a))
         self.onde.mostrar(textos.onde_procura(a))
         self._mostrar_progresso(a)
+        self._contar_vencimentos(a)
         n = a["erros"] + a["escaneados"]
         self.nao_lidos.setVisible(n > 0)
         self.nao_lidos.setText(f"Não lidos: {textos.numero(n)}")
@@ -453,7 +561,7 @@ class Janela(QMainWindow):
         tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         tabela.verticalHeader().hide()
         for i, r in enumerate(linhas):
-            motivo = "Escaneado: aguardando a leitura de imagens" if r["estado"] == "ocr" else textos.MOTIVOS.get(r["motivo"], "Erro")
+            motivo = "Escaneado: ainda na fila para ser lido" if r["estado"] == "ocr" else textos.MOTIVOS.get(r["motivo"], "Erro")
             for j, t in enumerate((r["nome"], motivo, textos.lugar(r["pasta"], self._estado_atual["discos"]))):
                 tabela.setItem(i, j, QTableWidgetItem(t))
         tabela.setColumnWidth(0, 250)
@@ -469,6 +577,7 @@ class Janela(QMainWindow):
         self._relogio.stop()
         self.hide()
         self._novo_pedido()  # abandona a busca em andamento
+        self._buscador.ficha_atual = None
         self._linha.quit()
         self._linha.wait(5000)
         self._indexador.encerrar()

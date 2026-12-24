@@ -1,6 +1,6 @@
 [project]
 name = "lara-search"
-version = "0.4.0"
+version = "0.5.0"
 description = "Encontra arquivos pelo conteúdo"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -9,6 +9,7 @@ dependencies = [
     "pypdfium2",
     "olefile",
     "defusedxml",
+    "tesserocr==2.13.0",
 ]
 
 [dependency-groups]

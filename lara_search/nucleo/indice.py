@@ -7,15 +7,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .consulta import Consulta, interpretar
-from .documento import VERSAO_LEITOR, abrir_texto, localizar
+from .documento import VERSAO_LEITOR, Mapa, abrir_texto
 from .normalizar import dobrar, limpar, separar
-from .trecho import montar
+from .trecho import achar, montar
 
-VERSAO_BANCO = 1
+VERSAO_BANCO = 2
 TIPOS = {
     ".docx": "word", ".docm": "word", ".doc": "word",
     ".xlsx": "excel", ".xlsm": "excel", ".xlsb": "excel", ".xls": "excel",
     ".pdf": "pdf",
+    ".kml": "mapa", ".kmz": "mapa",
 }
 
 _ESQUEMA = """
@@ -48,6 +49,18 @@ CREATE VIRTUAL TABLE busca USING fts5 (
 """
 
 
+# O que cada versão do banco acrescentou à anterior.
+_MUDANCAS = {
+    2: """
+CREATE TABLE ocr (id INTEGER, pagina INTEGER, texto TEXT, PRIMARY KEY (id, pagina));  -- sem texto: falta ler
+CREATE INDEX ocr_falta ON ocr (id, pagina) WHERE texto IS NULL;
+CREATE TABLE vencimentos (id INTEGER, data TEXT, calculada INTEGER, trecho TEXT);
+CREATE INDEX venc_id ON vencimentos (id);
+CREATE INDEX venc_data ON vencimentos (data);
+""",
+}
+
+
 def _ordem_nome(nome: str) -> str:
     """Ordem alfabética como a do Windows: sem acentos e com "2" antes de "10"."""
     return re.sub(r"\d+", lambda m: m[0].zfill(12), dobrar(nome))
@@ -61,8 +74,9 @@ def abrir(caminho: Path, leitura=False) -> sqlite3.Connection:
     con.execute("PRAGMA synchronous = NORMAL")
     con.execute("PRAGMA cache_size = -65536")
     versao = con.execute("PRAGMA user_version").fetchone()[0]
-    if versao == 0 and not leitura:
-        con.executescript(f"BEGIN; {_ESQUEMA} PRAGMA user_version = {VERSAO_BANCO}; COMMIT;")
+    if versao < VERSAO_BANCO and not leitura:
+        passos = ([_ESQUEMA] if versao == 0 else []) + [_MUDANCAS[v] for v in range(max(versao, 1) + 1, VERSAO_BANCO + 1)]
+        con.executescript(f"BEGIN IMMEDIATE; {' '.join(passos)} PRAGMA user_version = {VERSAO_BANCO}; COMMIT;")
     if leitura:
         con.execute("PRAGMA query_only = ON")
     return con
@@ -97,12 +111,19 @@ def gravar_leitura(con, id_, nome, dados: dict):
     )
     con.execute("INSERT OR REPLACE INTO conteudo VALUES (?, ?, ?)", (id_, dados["texto"], dados["mapa"]))
     sem_texto = dados["paginas_sem_texto"]
+    con.executemany("INSERT OR IGNORE INTO ocr (id, pagina) VALUES (?, ?)", [(id_, p) for p in sem_texto])
+    falta = con.execute("SELECT 1 FROM ocr WHERE id = ? AND texto IS NULL LIMIT 1", (id_,)).fetchone()
+    estado, motivo = "ok", "parcial" if dados["parcial"] else None
+    if sem_texto and dados["vazio"]:
+        estado, motivo = ("ocr", None) if falta else ("erro", "ilegivel")
+    con.execute("DELETE FROM vencimentos WHERE id = ?", (id_,))
+    con.executemany("INSERT INTO vencimentos VALUES (?, ?, ?, ?)", [(id_, *v) for v in dados["vencimentos"]])
     con.execute(
         """UPDATE arquivos SET pendente = 0, estado = ?, motivo = ?, paginas_ocr = ?, versao_leitor = ?,
            criado = coalesce(?, criado_sistema), criado_aprox = ? WHERE id = ?""",
         (
-            "ocr" if sem_texto and dados["vazio"] else "ok",
-            "parcial" if dados["parcial"] else None,
+            estado,
+            motivo,
             json.dumps(sem_texto) if sem_texto else None,
             VERSAO_LEITOR,
             dados["criado"],
@@ -115,7 +136,8 @@ def gravar_leitura(con, id_, nome, dados: dict):
 def gravar_erro(con, id_, nome, motivo: str):
     """O arquivo não lido continua podendo ser achado pelo nome."""
     con.execute("DELETE FROM busca WHERE rowid = ?", (id_,))
-    con.execute("DELETE FROM conteudo WHERE id = ?", (id_,))
+    for tabela in ("conteudo", "ocr", "vencimentos"):
+        con.execute(f"DELETE FROM {tabela} WHERE id = ?", (id_,))
     gravar_nome(con, id_, nome)
     con.execute(
         """UPDATE arquivos SET pendente = 0, estado = 'erro', motivo = ?, paginas_ocr = NULL, versao_leitor = ?,
@@ -127,17 +149,30 @@ def gravar_erro(con, id_, nome, motivo: str):
 def apagar(con, ids):
     ids = [(i,) for i in ids]
     con.executemany("DELETE FROM busca WHERE rowid = ?", ids)
-    con.executemany("DELETE FROM conteudo WHERE id = ?", ids)
-    con.executemany("DELETE FROM arquivos WHERE id = ?", ids)
+    for tabela in ("conteudo", "ocr", "vencimentos", "arquivos"):
+        con.executemany(f"DELETE FROM {tabela} WHERE id = ?", ids)
+
+
+def paginas_lidas(con, id_) -> dict[int, str]:
+    return dict(map(tuple, con.execute("SELECT pagina, texto FROM ocr WHERE id = ? AND texto <> ''", (id_,))))
+
+
+def gravar_pagina(con, id_, pagina: int, texto: str):
+    """Quando a última página fica pronta, o arquivo volta para a fila e junta tudo."""
+    con.execute("UPDATE ocr SET texto = ? WHERE id = ? AND pagina = ?", (texto, id_, pagina))
+    if not con.execute("SELECT 1 FROM ocr WHERE id = ? AND texto IS NULL LIMIT 1", (id_,)).fetchone():
+        con.execute("UPDATE arquivos SET pendente = 1 WHERE id = ?", (id_,))
 
 
 def resumo(con) -> dict:
+    ocr = con.execute("SELECT count(*) FROM ocr WHERE texto IS NULL").fetchone()[0]
     r = con.execute(
         """SELECT count(*) total, coalesce(sum(pendente), 0) pendentes,
            coalesce(sum(estado = 'erro' AND NOT pendente), 0) erros,
            coalesce(sum(estado = 'ocr' AND NOT pendente), 0) escaneados FROM arquivos"""
     ).fetchone()
-    return dict(r)
+    paginas = con.execute("SELECT count(*) FROM ocr").fetchone()[0] if ocr else 0
+    return dict(r) | {"paginas": paginas, "paginas_faltam": ocr}
 
 
 @dataclass
@@ -164,6 +199,8 @@ class Resultado:
     motivo: str | None
     trecho: list[tuple[str, bool]]
     local: str
+    escaneado: bool = False  # o trecho veio do OCR
+    lugar: tuple | None = None  # nos mapas: (número do item, nome, latitude, longitude)
 
 
 def _condicoes(f: Filtro):
@@ -213,7 +250,7 @@ def buscar_aos_poucos(con, digitado: str, filtro: Filtro | None = None, limite=3
         f"SELECT a.* {base} ORDER BY {ordem} LIMIT ? OFFSET ?",
         [pergunta, *args, *args_nivel, limite, pular],
     ).fetchall()
-    return total, (_resultado(con, r, consulta) for r in linhas)
+    return total, (resultado(con, r, consulta) for r in linhas)
 
 
 def _nivel(consulta: Consulta):
@@ -229,16 +266,63 @@ def _nivel(consulta: Consulta):
     return " + ".join(partes) or "NULL", args
 
 
-def _resultado(con, r, consulta) -> Resultado:
-    trecho, local = [], ""
+def resultado(con, r, consulta) -> Resultado:
+    trecho, local, escaneado, lugar = [], "", False, None
     c = None
     if not consulta.vazia:
         c = con.execute("SELECT texto, mapa FROM conteudo WHERE id = ?", (r["id"],)).fetchone()
     if c:
-        trecho, pos = montar(abrir_texto(c["texto"]), consulta)
+        texto = abrir_texto(c["texto"])
+        trecho, pos = montar(texto, consulta)
         if pos is not None:
-            local = localizar(c["mapa"], pos)
+            mapa = Mapa(c["mapa"])
+            local = mapa.descrever(pos)
+            if mapa.unidade == "pagina" and r["paginas_ocr"]:
+                escaneado = mapa.onde(pos)[0] in json.loads(r["paginas_ocr"])
+            elif mapa.unidade == "item":
+                n = mapa.onde(pos)[0]
+                a, b = mapa.bloco(pos, len(texto))
+                # Se o item tem tudo que foi pedido, o trecho não mostra os vizinhos.
+                if len({p for _, _, p in achar(dobrar(texto[a:b]), consulta)}) == len(consulta.partes):
+                    trecho = montar(texto[a:b], consulta)[0]
+                nome, _, lat, lon = mapa.abas[n]
+                lugar = (n, nome, lat, lon) if lat is not None else None
     return Resultado(
         r["id"], r["caminho"], r["nome"], r["pasta"], r["tipo"], r["modificado"], r["criado"],
-        bool(r["criado_aprox"]), r["estado"], r["motivo"], trecho, local,
+        bool(r["criado_aprox"]), r["estado"], r["motivo"], trecho, local, escaneado, lugar,
     )
+
+
+@dataclass
+class Vencimento:
+    data: str  # AAAA-MM-DD
+    calculada: bool
+    trecho: str
+    arquivo: int
+    caminho: str
+    nome: str
+    pasta: str
+
+
+def vencimentos(con, de: str | None = None, ate: str | None = None, ids: list[int] | None = None, limite=2000) -> list[Vencimento]:
+    """Datas de vencimento, das mais antigas para as mais distantes. "ate" está incluída."""
+    cond, args = "1", []
+    if de:
+        cond += " AND v.data >= ?"
+        args.append(de)
+    if ate:
+        cond += " AND v.data <= ?"
+        args.append(ate)
+    if ids is not None:
+        cond += f" AND v.id IN ({','.join('?' * len(ids))})"
+        args += ids
+    return [
+        Vencimento(r["data"], bool(r["calculada"]), r["trecho"], r["id"], r["caminho"], r["nome"], r["pasta"])
+        for r in con.execute(
+            f"""SELECT v.data, v.calculada, v.trecho, a.id, a.caminho, a.nome, a.pasta FROM vencimentos v
+                JOIN arquivos a ON a.id = v.id WHERE {cond} ORDER BY v.data, a.nome LIMIT ?""", [*args, limite])
+    ]
+
+
+def quantos_vencem(con, de: str, ate: str) -> int:
+    return con.execute("SELECT count(*) FROM vencimentos WHERE data BETWEEN ? AND ?", (de, ate)).fetchone()[0]

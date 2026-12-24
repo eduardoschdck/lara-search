@@ -32,10 +32,20 @@ def discos() -> list[dict]:
     return achados
 
 
+def meus_lugares() -> list[str]:
+    p = Path.home() / "Library/Application Support/Google Earth"
+    return [str(p)] if p.is_dir() else []
+
+
+def abrir_mapa(arquivo: str) -> bool:
+    """Falso se não houver programa de mapas instalado."""
+    return abrir_arquivo(arquivo)
+
+
 def pastas_ignoradas(raizes: list[str]) -> tuple[set[str], set[str]]:
     """Caminhos completos e nomes de pasta que não são percorridos."""
     sistema = "System Library Applications private usr bin sbin opt cores dev Volumes Network".split()
-    return {f"/{n}" for n in sistema} | {str(Path.home() / "Library")}, {"node_modules"}
+    return {f"/{n}" for n in sistema} | {str(Path.home() / "Library")}, {"node_modules", "myplaces.backup.kml"}
 
 
 def so_na_nuvem(st: os.stat_result) -> bool:

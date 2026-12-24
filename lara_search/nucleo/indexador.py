@@ -8,10 +8,11 @@ import multiprocessing as mp
 import os
 import time
 from collections import deque
+from itertools import islice
 from multiprocessing.connection import wait
 from pathlib import Path
 
-from ..plataforma import discos, pastas_ignoradas, so_na_nuvem
+from ..plataforma import discos, meus_lugares, pastas_ignoradas, so_na_nuvem
 from . import indice, registro
 from .documento import VERSAO_LEITOR
 from .leitor import Leitor
@@ -43,6 +44,8 @@ def _listar(raizes: list[str], falhas: list[str], ignoradas, entrar):
                             or os.path.normcase(item.path) in caminhos
                         ):
                             pilha.append(item.path)
+                    elif item.name.lower() in nomes:
+                        continue
                     elif (tipo := indice.TIPOS.get(os.path.splitext(item.name)[1].lower())) and item.is_file(
                         follow_symlinks=False
                     ):
@@ -99,6 +102,8 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
         # Quem está só na nuvem não é relido à toa: perderia o texto que já foi guardado.
         reler = not so_na_nuvem(st) and (versao != VERSAO_LEITOR or motivo in ("em_uso", "sumiu", "nuvem"))
         if mudou or (not pendente and reler):
+            if mudou:
+                con.execute("DELETE FROM ocr WHERE id = ?", (id_,))  # as páginas podem ser outras
             con.execute(
                 "UPDATE arquivos SET pendente = 1, tamanho = ?, modificado = ?, criado_sistema = ? WHERE id = ?",
                 (st.st_size, st.st_mtime, criado, id_),
@@ -118,46 +123,70 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
     return True
 
 
+def _proximas(con, em_curso: set, pulados: set) -> list[tuple]:
+    """Tarefas (modo, id, página), dos arquivos mais recentes para os mais antigos.
+
+    As páginas escaneadas só entram quando não falta mais nenhum arquivo.
+    """
+    lidos = {t[1] for t in em_curso if t[0] == "ler"}
+    linhas = con.execute(
+        "SELECT id FROM arquivos WHERE pendente = 1 ORDER BY modificado DESC LIMIT ?", (200 + len(lidos),)
+    ).fetchall()
+    if linhas:
+        return [("ler", r[0], 0) for r in linhas if r[0] not in lidos]
+    linhas = con.execute(
+        """SELECT o.id, o.pagina FROM ocr o JOIN arquivos a ON a.id = o.id WHERE o.texto IS NULL
+           ORDER BY a.modificado DESC, o.id, o.pagina"""
+    )
+    tarefas = (("ocr", id_, pagina) for id_, pagina in linhas if id_ not in pulados)
+    return list(islice((t for t in tarefas if t not in em_curso), 40))
+
+
 def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None):
-    """Lê tudo que está pendente, dos mais recentes para os mais antigos."""
+    """Lê tudo que está pendente e depois as páginas escaneadas."""
     fila: deque = deque()
+    pulados: set[int] = set()  # escaneados fora do ar agora: ficam para a próxima vez
     ultimo, onde = 0.0, ""
     while True:
         if deve_parar():
             break
         ocupados = [l for l in leitores if l.tarefa]
         if not fila:
-            lendo = [l.tarefa[0] for l in ocupados]
-            marcas = ",".join("?" * len(lendo))
-            fila.extend(
-                con.execute(
-                    f"""SELECT id, nome, caminho FROM arquivos WHERE pendente = 1 AND id NOT IN ({marcas})
-                        ORDER BY modificado DESC LIMIT 200""",
-                    lendo,
-                ).fetchall()
-            )
+            fila.extend(_proximas(con, {l.tarefa for l in ocupados}, pulados))
             if not fila and not ocupados:
                 break
         for l in leitores:
-            if not l.tarefa and fila:
-                id_, nome, caminho = fila.popleft()
-                l.pedir((id_, nome), caminho)
-                onde = os.path.dirname(caminho)
+            while not l.tarefa and fila:
+                modo, id_, pagina = fila.popleft()
+                r = con.execute("SELECT caminho FROM arquivos WHERE id = ?", (id_,)).fetchone()
+                if r is None or id_ in pulados:
+                    continue
+                extra = pagina if modo == "ocr" else indice.paginas_lidas(con, id_)
+                l.pedir((modo, id_, pagina), (modo, r["caminho"], extra))
+                onde = os.path.dirname(r["caminho"])
         wait([l.canal for l in leitores if l.tarefa], timeout=0.5)
         for l in leitores:
             if not l.tarefa:
                 continue
-            id_, nome = l.tarefa
+            modo, id_, pagina = l.tarefa
             resposta = l.receber()
             if resposta is None:
                 continue
-            if not con.execute("SELECT 1 FROM arquivos WHERE id = ?", (id_,)).fetchone():
+            r = con.execute("SELECT nome FROM arquivos WHERE id = ?", (id_,)).fetchone()
+            if r is None:
                 continue  # saiu do índice enquanto era lido
-            if resposta[0] == "ok":
-                indice.gravar_leitura(con, id_, nome, resposta[1])
+            leu, dados = resposta[0] == "ok", resposta[1]
+            if not leu:
+                registro.anotar("nao_lido", f"arquivo={id_} motivo={dados}" + (f" pagina={pagina}" if pagina else ""))
+            if modo == "ocr":
+                if leu or dados not in ("sumiu", "em_uso", "nuvem"):
+                    indice.gravar_pagina(con, id_, pagina, dados if leu else "")
+                else:
+                    pulados.add(id_)
+            elif leu:
+                indice.gravar_leitura(con, id_, r["nome"], dados)
             else:
-                indice.gravar_erro(con, id_, nome, resposta[1])
-                registro.anotar("nao_lido", f"arquivo={id_} motivo={resposta[1]}")
+                indice.gravar_erro(con, id_, r["nome"], dados)
         if time.monotonic() - ultimo > INTERVALO:
             con.commit()
             avisar(onde)
@@ -225,6 +254,8 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
             ignoradas = pastas_ignoradas(raizes)
             if lugar:
                 raizes, ausentes = [lugar], []
+            else:
+                raizes += meus_lugares()  # fica dentro de uma pasta que não é percorrida
             if not varrer(con, raizes, ha_ordem, lambda onde: avisar("procurando", onde), ignoradas, ausentes):
                 if not ordens:
                     avisar("pasta_inacessivel")
@@ -249,7 +280,7 @@ class Indexador:
         self._pasta, self._so_pasta = str(pasta_dados), so_pasta
         self.andamento = {
             "fase": "procurando", "pasta": None, "onde": "", "discos": [],
-            "total": 0, "pendentes": 0, "erros": 0, "escaneados": 0,
+            "total": 0, "pendentes": 0, "erros": 0, "escaneados": 0, "paginas": 0, "paginas_faltam": 0,
         }
         self._iniciar()
 
