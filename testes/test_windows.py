@@ -1,8 +1,10 @@
 """Só roda no Windows (no GitHub Actions)."""
 
 import ctypes
+import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -46,3 +48,67 @@ def test_arquivo_aberto_com_exclusividade(tmp_path):
         assert e.value.motivo == "em_uso"
     finally:
         k.CloseHandle(ctypes.c_void_p(alca))
+
+
+def test_disco_do_sistema_e_pastas_ignoradas():
+    from lara_search.plataforma import discos, pastas_ignoradas
+
+    lista = discos()
+    assert lista[0]["raiz"].lower() == os.environ["SystemDrive"].lower() + "\\" and lista[0]["nome"].endswith("(C:)")
+    caminhos, nomes = pastas_ignoradas([d["raiz"] for d in lista])
+    assert {r"c:\windows", r"c:\program files", r"c:\programdata"} <= caminhos and "appdata" in nomes
+
+
+@pytest.mark.skipif(not os.environ.get("GITHUB_ACTIONS"), reason="cria um disco: só no GitHub Actions")
+def test_le_um_disco_com_duas_particoes(tmp_path):
+    """Uma partição com letra e outra que aparece como pasta."""
+    from lara_search.nucleo import indice
+    from lara_search.nucleo.indexador import varrer
+    from lara_search.plataforma import discos
+
+    from .gerar_ficticios import word
+
+    disco, pasta = tmp_path / "disco.vhd", tmp_path / "montada"
+    pasta.mkdir()
+
+    def diskpart(*passos):
+        (tmp_path / "passos.txt").write_text("\n".join(passos))
+        r = subprocess.run(["diskpart", "/s", str(tmp_path / "passos.txt")], capture_output=True, text=True, errors="replace")
+        assert r.returncode == 0, r.stdout
+
+    diskpart(
+        f'create vdisk file="{disco}" maximum=120', "attach vdisk",
+        "create partition primary size=50", "format fs=ntfs quick label=Trabalho", "assign letter=T",
+        "create partition primary", "format fs=ntfs quick label=Antigos", f'assign mount="{pasta}"',
+    )
+    try:
+        novos = {d["nome"]: d["raiz"] for d in discos() if d["nome"] in ("Trabalho (T:)", "Antigos")}
+        assert set(novos) == {"Trabalho (T:)", "Antigos"}, discos()
+        for r in novos.values():
+            word(os.path.join(r, "a.docx"), ["Anacleto"])
+        con = indice.abrir(tmp_path / "i.db")
+        # A pasta montada também fica dentro de outra raiz: não pode repetir nem apagar.
+        for _ in range(2):
+            assert varrer(con, [str(tmp_path), *novos.values()])
+            assert indice.resumo(con)["total"] == 2
+        con.close()
+    finally:
+        diskpart(f'select vdisk file="{disco}"', "detach vdisk")
+
+
+def test_arquivo_so_na_nuvem_nao_e_aberto(tmp_path):
+    from lara_search.nucleo.leitor import Leitor
+
+    from .gerar_ficticios import word
+
+    f = tmp_path / "a.docx"
+    word(f, ["Anacleto"])
+    assert ctypes.WinDLL("kernel32").SetFileAttributesW(ctypes.c_wchar_p(str(f)), 0x1000)  # OFFLINE
+    l = Leitor()
+    try:
+        l.pedir(1, str(f))
+        while (r := l.receber()) is None:
+            time.sleep(0.05)
+    finally:
+        l.encerrar()
+    assert r == ("erro", "nuvem")

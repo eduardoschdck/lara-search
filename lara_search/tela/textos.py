@@ -8,6 +8,7 @@ MOTIVOS = {
     "vazio": "Arquivo vazio",
     "em_uso": "Aberto em outro programa ou sem permissão de leitura",
     "sumiu": "Não foi encontrado na hora da leitura",
+    "nuvem": "Está só na nuvem, e não neste computador",
     "grande": "Grande demais para ser lido",
     "tempo": "Demorou demais para ser lido",
     "travou": "Causou uma falha durante a leitura",
@@ -26,20 +27,55 @@ def data(t: float) -> str:
         return "desconhecida"
 
 
-def encontrados(n: int) -> str:
+def encontrados(n: int, terminou=True) -> str:
+    fim = "" if terminou else " até agora"
     if n == 0:
-        return "Nenhum arquivo encontrado"
-    return "1 arquivo encontrado" if n == 1 else f"{numero(n)} arquivos encontrados"
+        return "Nenhum arquivo encontrado" + fim
+    return ("1 arquivo encontrado" if n == 1 else f"{numero(n)} arquivos encontrados") + fim
+
+
+# O Windows em português mostra estas pastas com outro nome.
+_PASTAS = {
+    "desktop": "Área de Trabalho", "documents": "Documentos", "downloads": "Downloads", "pictures": "Imagens",
+    "videos": "Vídeos", "movies": "Vídeos", "music": "Músicas",
+}
+
+
+def lugar(pasta: str, discos: list[dict]) -> str:
+    """Disco e pastas: "Dados (D:) › Contratos › 2024"."""
+    def barras(p):
+        return p.replace("\\", "/").rstrip("/") + "/"
+
+    donos = [d for d in discos if barras(pasta).startswith(barras(d["raiz"]))]
+    disco = max(donos, key=lambda d: len(d["raiz"]), default=None)
+    resto = pasta[len(disco["raiz"]) :] if disco else pasta
+    partes = [p for p in resto.replace("\\", "/").split("/") if p]
+    if disco and partes[:1] == ["Users"]:
+        partes[0] = "Usuários"
+        i = 3 if len(partes) > 3 and partes[2].startswith("OneDrive") else 2
+        if len(partes) > i:
+            partes[i] = _PASTAS.get(partes[i].lower(), partes[i])
+    return " › ".join(([disco["nome"]] if disco else []) + partes)
+
+
+def onde_procura(a: dict) -> str:
+    """Segunda linha do rodapé: onde está lendo agora ou, no fim, quais lugares entram na busca."""
+    if a["fase"] in ("procurando", "lendo"):
+        return f"Agora em: {lugar(a['onde'], a['discos'])}" if a["onde"] else ""
+    if a["pasta"]:
+        return f"Só nesta pasta: {lugar(a['pasta'], a['discos'])}"
+    nomes = [d["nome"] for d in a["discos"]]
+    if not nomes:
+        return ""
+    return "Procura em: " + (nomes[0] if len(nomes) == 1 else f"{', '.join(nomes[:-1])} e {nomes[-1]}")
 
 
 def andamento(a: dict) -> str:
     fase, total, faltam = a["fase"], a["total"], a["pendentes"]
-    if fase == "sem_pasta":
-        return "Escolha a pasta em que o Lara Search vai procurar."
     if fase == "pasta_inacessivel":
         return "A pasta escolhida não está disponível agora. Os resultados antigos continuam aqui."
     if fase == "procurando":
-        return "Procurando arquivos novos… Você já pode buscar."
+        return f"Procurando arquivos: {numero(total)} até agora. Você já pode buscar."
     if fase == "lendo" and faltam:
         return f"Lendo arquivos: {numero(total - faltam)} de {numero(total)}. Você já pode buscar."
     return f"Tudo pronto: {numero(total)} arquivos na busca."

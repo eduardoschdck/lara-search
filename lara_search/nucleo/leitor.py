@@ -1,12 +1,22 @@
 """Processo descartável que lê um arquivo por vez. Se travar, é encerrado e trocado."""
 
 import multiprocessing as mp
+import os
 import time
 
 from .documento import ErroLeitura
 
 TEMPO_LIMITE = 120.0
 ARQUIVOS_POR_PROCESSO = 1000  # renova o processo para devolver memória
+
+
+def _esta_na_nuvem(caminho) -> bool:
+    from ..plataforma import so_na_nuvem
+
+    try:
+        return so_na_nuvem(os.stat(caminho, follow_symlinks=False))
+    except OSError:
+        return False
 
 
 def _servir(canal):
@@ -23,7 +33,8 @@ def _servir(canal):
         except (EOFError, OSError, KeyboardInterrupt):
             return
         try:
-            resposta = ("ok", ler(caminho).preparar())
+            # Conferido antes de abrir, porque abrir já faria o download.
+            resposta = ("erro", "nuvem") if _esta_na_nuvem(caminho) else ("ok", ler(caminho).preparar())
         except ErroLeitura as e:
             resposta = ("erro", e.motivo)
         except MemoryError:

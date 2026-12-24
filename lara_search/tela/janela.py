@@ -7,7 +7,7 @@ import time
 from PySide6.QtCore import QDate, QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-    QMessageBox, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..nucleo import indice, registro
@@ -18,6 +18,28 @@ from . import textos
 from .cartao import Cartao
 
 POR_VEZ = 30
+
+
+class _UmaLinha(QLabel):
+    """Texto de uma linha só. Se não couber, encurta no meio e mostra inteiro ao passar o mouse."""
+
+    def __init__(self, nome=""):
+        super().__init__(objectName=nome)
+        self._inteiro = ""
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def mostrar(self, texto):
+        self._inteiro = texto
+        self.setToolTip(texto)
+        self._encurtar()
+
+    def resizeEvent(self, evento):
+        super().resizeEvent(evento)
+        self._encurtar()
+
+    def _encurtar(self):
+        self.setText(self.fontMetrics().elidedText(self._inteiro, Qt.TextElideMode.ElideMiddle, self.width()))
 
 
 class _Buscador(QObject):
@@ -62,7 +84,7 @@ class Janela(QMainWindow):
         self._banco, self._indexador = banco, indexador
         self._pedido = self._mostrados = 0
         self._ultima = None
-        self._pasta = ""
+        self._estado_atual = indexador.andamento
         self.setWindowTitle("Lara Search")
         self.resize(980, 760)
         self.setMinimumSize(720, 520)
@@ -158,13 +180,21 @@ class Janela(QMainWindow):
         r = QHBoxLayout(rodape)
         r.setContentsMargins(20, 10, 20, 10)
         self.estado = QLabel("")
+        self.onde = _UmaLinha("detalhe")
+        textos_rodape = QVBoxLayout()
+        textos_rodape.setSpacing(2)
+        textos_rodape.addWidget(self.estado)
+        textos_rodape.addWidget(self.onde)
         self.nao_lidos = QPushButton("")
         self.nao_lidos.clicked.connect(self._mostrar_nao_lidos)
         self.atualizar = QPushButton("Atualizar agora")
         self.atualizar.clicked.connect(self._indexador.atualizar)
-        escolher = QPushButton("Escolher pasta")
-        escolher.clicked.connect(self._escolher_pasta)
-        r.addWidget(self.estado, 1)
+        escolher = QPushButton("Onde procurar")
+        menu = QMenu(escolher)
+        menu.addAction("No computador inteiro", self._computador_inteiro)
+        menu.addAction("Só em uma pasta…", self._escolher_pasta)
+        escolher.setMenu(menu)
+        r.addLayout(textos_rodape, 1)
         for w in (self.nao_lidos, self.atualizar, escolher):
             r.addWidget(w)
         v.addWidget(rodape)
@@ -235,13 +265,15 @@ class Janela(QMainWindow):
     def _chegou(self, pedido, total, lista, continua, fim):
         if pedido != self._pedido:
             return  # resposta de uma busca que já foi trocada
-        self.total.setText(textos.encontrados(total))
+        self.total.setText(textos.encontrados(total, self._terminou()))
         self.barra.show()
         if not total:
             f = self._ultima[1]
             dica = "Confira se está escrito certo ou tente só uma parte do nome."
             if f.de or f.ate or f.tipo:
                 dica = 'Há filtros ligados. Clique em "Limpar filtros" para procurar em tudo.'
+            elif not self._terminou():
+                dica = "O computador ainda está sendo lido. Tente de novo mais tarde."
             self._mensagem(dica, barra=True)
             return
         if not continua:
@@ -256,7 +288,7 @@ class Janela(QMainWindow):
             self.rolagem.setWidget(self.lista)
             self._mostrados = 0
         for r in lista:
-            c = Cartao(r, self._pasta)
+            c = Cartao(r, self._estado_atual["discos"])
             c.abrir.connect(self._abrir)
             c.mostrar.connect(self._mostrar)
             self._itens.insertWidget(self._itens.count() - 2, c)
@@ -299,19 +331,35 @@ class Janela(QMainWindow):
     # ---------- rodapé ----------
 
     def _andamento(self):
-        a = self._indexador.conferir()
-        self._pasta = a["pasta"] or ""
+        a = self._estado_atual = self._indexador.conferir()
         self.estado.setText(textos.andamento(a))
-        self.estado.setToolTip(self._pasta)
+        self.onde.mostrar(textos.onde_procura(a))
         n = a["erros"] + a["escaneados"]
         self.nao_lidos.setVisible(n > 0)
         self.nao_lidos.setText(f"Não lidos: {textos.numero(n)}")
-        self.atualizar.setEnabled(a["fase"] not in ("procurando", "sem_pasta"))
+        self.atualizar.setEnabled(a["fase"] != "procurando")
+
+    def _terminou(self) -> bool:
+        return self._estado_atual["fase"] not in ("procurando", "lendo")
+
+    def _computador_inteiro(self):
+        self._indexador.escolher_lugar(None)
 
     def _escolher_pasta(self):
-        p = QFileDialog.getExistingDirectory(self, "Escolha a pasta em que o Lara Search vai procurar", self._pasta)
-        if p:
-            self._indexador.escolher_pasta(os.path.normpath(p))
+        atual = self._estado_atual["pasta"]
+        p = QFileDialog.getExistingDirectory(self, "Escolha a pasta em que o Lara Search vai procurar", atual or "")
+        if p and (atual or self._confirmar_so_pasta()):
+            self._indexador.escolher_lugar(os.path.normpath(p))
+
+    def _confirmar_so_pasta(self) -> bool:
+        caixa = QMessageBox(
+            QMessageBox.Icon.Question, "Lara Search",
+            "A busca vai mostrar só os arquivos desta pasta.\n\nSeus arquivos não são alterados. Para voltar ao "
+            "computador inteiro, ele terá de ser lido de novo, e isso pode demorar.", parent=self)
+        sim = caixa.addButton("Procurar só nesta pasta", QMessageBox.ButtonRole.AcceptRole)
+        caixa.setDefaultButton(caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole))
+        caixa.exec()
+        return caixa.clickedButton() is sim
 
     def _mostrar_nao_lidos(self):
         con = indice.abrir(self._banco, leitura=True)
@@ -323,13 +371,13 @@ class Janela(QMainWindow):
         d.resize(860, 480)
         v = QVBoxLayout(d)
         tabela = QTableWidget(len(linhas), 3)
-        tabela.setHorizontalHeaderLabels(["Arquivo", "Motivo", "Pasta"])
+        tabela.setHorizontalHeaderLabels(["Arquivo", "Motivo", "Onde está"])
         tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         tabela.verticalHeader().hide()
         for i, r in enumerate(linhas):
             motivo = "Escaneado: aguardando a leitura de imagens" if r["estado"] == "ocr" else textos.MOTIVOS.get(r["motivo"], "Erro")
-            for j, t in enumerate((r["nome"], motivo, r["pasta"])):
+            for j, t in enumerate((r["nome"], motivo, textos.lugar(r["pasta"], self._estado_atual["discos"]))):
                 tabela.setItem(i, j, QTableWidgetItem(t))
         tabela.setColumnWidth(0, 250)
         tabela.setColumnWidth(1, 330)

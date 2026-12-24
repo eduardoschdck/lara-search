@@ -30,11 +30,11 @@ def test_so_processa_o_que_mudou(con, tmp_path):
     word(docs / "a.docx", ["Anacleto"])
     word(docs / "b.docx", ["Bernardino"])
     indexar(con, docs)
-    varrer(con, str(docs))
+    varrer(con, [str(docs)])
     assert pendentes(con) == 0
     word(docs / "a.docx", ["Adalberto mudou"])
     (docs / "b.docx").unlink()
-    varrer(con, str(docs))
+    varrer(con, [str(docs)])
     assert pendentes(con) == 1
     indexar(con, docs)
     assert buscar(con, "adalberto")[0] == 1
@@ -46,7 +46,7 @@ def test_retoma_de_onde_parou(con, tmp_path):
     docs.mkdir()
     for i in range(6):
         word(docs / f"{i}.docx", ["Retomada"])
-    varrer(con, str(docs))
+    varrer(con, [str(docs)])
     l = Leitor()
     vezes = iter(range(100))
     processar(con, [l], lambda: next(vezes) >= 3)
@@ -62,7 +62,7 @@ def test_pasta_fora_do_ar_nao_apaga_o_indice(con, tmp_path):
     word(docs / "a.docx", ["Anacleto"])
     indexar(con, docs)
     docs.rename(tmp_path / "outra")
-    assert not varrer(con, str(docs))
+    assert not varrer(con, [str(docs)])
     assert buscar(con, "anacleto")[0] == 1
 
 
@@ -74,7 +74,7 @@ def test_subpasta_sem_acesso_preserva_o_indice(con, tmp_path):
     indexar(con, tmp_path / "docs")
     sub.chmod(0)
     try:
-        varrer(con, str(tmp_path / "docs"))
+        varrer(con, [str(tmp_path / "docs")])
     finally:
         sub.chmod(0o700)
     assert buscar(con, "anacleto")[0] == 1
@@ -95,7 +95,7 @@ def test_leitor_que_trava_ou_cai_nao_para_a_fila(con, tmp_path):
     docs.mkdir()
     for n in ("trava", "cai", "normal"):
         (docs / f"{n}.pdf").write_bytes(b"x")
-    varrer(con, str(docs))
+    varrer(con, [str(docs)])
     l = Leitor(tempo_limite=3, servir=_servir_com_defeito)
     processar(con, [l])
     l.encerrar()
@@ -130,9 +130,8 @@ def test_processo_completo(tmp_path):
     dados.mkdir()
     gerar(docs)
     indice.abrir(dados / "indice.db").close()
-    ix = Indexador(dados)
+    ix = Indexador(dados, str(docs))
     try:
-        ix.escolher_pasta(str(docs))
         fim = time.time() + 60
         while time.time() < fim and not (ix.conferir()["fase"] == "pronto" and ix.andamento["total"]):
             time.sleep(0.1)
@@ -144,3 +143,128 @@ def test_processo_completo(tmp_path):
         ix.encerrar()
     log = (dados / "registro.txt").read_text("utf-8")
     assert "motivo=senha" in log and "docx" not in log and "João" not in log
+
+
+def _discos(tmp_path):
+    raizes = [tmp_path / "c", tmp_path / "d"]
+    for r, nome in zip(raizes, ("Anacleto", "Bernardino")):
+        (r / "sub").mkdir(parents=True)
+        word(r / "sub" / "a.docx", [nome])
+    return [str(r) for r in raizes]
+
+
+def _ler_pendentes(con, avisar=lambda onde: None):
+    l = Leitor()
+    try:
+        processar(con, [l], avisar=avisar)
+    finally:
+        l.encerrar()
+
+
+def test_le_todos_os_discos_e_diz_onde_esta(con, tmp_path, monkeypatch):
+    monkeypatch.setattr("lara_search.nucleo.indexador.INTERVALO", 0)
+    raizes = _discos(tmp_path)
+    onde = []
+    assert varrer(con, raizes, avisar=onde.append)
+    assert onde == [raizes[0], os.path.join(raizes[0], "sub"), raizes[1], os.path.join(raizes[1], "sub")]
+    onde.clear()
+    _ler_pendentes(con, onde.append)
+    assert set(onde) == {os.path.join(r, "sub") for r in raizes}
+    assert buscar(con, "anacleto")[0] == 1 and buscar(con, "bernardino")[0] == 1
+
+
+def test_disco_desligado_continua_no_indice(con, tmp_path):
+    c, d = _discos(tmp_path)
+    varrer(con, [c, d])
+    _ler_pendentes(con)
+    os.rename(d, d + "_fora")
+    assert varrer(con, [c, d])  # não respondeu
+    assert varrer(con, [c], ausentes=[d])  # nem aparece mais na lista
+    assert buscar(con, "bernardino")[0] == 1
+    assert varrer(con, [c])  # escolheu procurar só em um lugar
+    assert buscar(con, "bernardino")[0] == 0
+
+
+def test_pastas_do_sistema_ficam_de_fora(con, tmp_path):
+    for n in ("Windows", "AppData", "Contratos/AppData", "Contratos/Windows"):
+        (tmp_path / "c" / n).mkdir(parents=True)
+        word(tmp_path / "c" / n / "a.docx", ["x"])
+    c = str(tmp_path / "c")
+    varrer(con, [c], ignoradas=({os.path.normcase(os.path.join(c, "Windows"))}, {"appdata"}))
+    assert [r[0] for r in con.execute("SELECT pasta FROM arquivos")] == [os.path.join(c, "Contratos", "Windows")]
+
+
+def test_arquivo_que_foi_para_a_nuvem_nao_perde_o_texto(con, tmp_path, monkeypatch):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    word(docs / "a.docx", ["Anacleto"])
+    indexar(con, docs)
+    con.execute("UPDATE arquivos SET versao_leitor = -1")
+    monkeypatch.setattr("lara_search.nucleo.indexador.so_na_nuvem", lambda st: True)
+    varrer(con, [str(docs)])
+    assert pendentes(con) == 0 and buscar(con, "anacleto")[0] == 1
+    # E quem estava só na nuvem é lido quando volta para o computador.
+    con.execute("UPDATE arquivos SET estado = 'erro', motivo = 'nuvem'")
+    monkeypatch.setattr("lara_search.nucleo.indexador.so_na_nuvem", lambda st: False)
+    varrer(con, [str(docs)])
+    assert pendentes(con) == 1
+
+
+def test_leitor_nao_abre_arquivo_da_nuvem(tmp_path, monkeypatch):
+    from lara_search.nucleo import leitor
+
+    word(tmp_path / "a.docx", ["Anacleto"])
+    monkeypatch.setattr("lara_search.plataforma.baixa_prioridade", lambda: None)
+    monkeypatch.setattr("lara_search.plataforma.so_na_nuvem", lambda st: True)
+    monkeypatch.setattr("lara_search.nucleo.leitores.ler", lambda c: pytest.fail("abriu o arquivo"))
+    respostas = []
+
+    class Canal:
+        pedidos = [str(tmp_path / "a.docx")]
+        send = staticmethod(respostas.append)
+
+        def recv(self):
+            if not self.pedidos:
+                raise EOFError
+            return self.pedidos.pop()
+
+    leitor._servir(Canal())
+    assert respostas == [("erro", "nuvem")]
+
+
+def test_sem_pasta_escolhida_le_o_computador_inteiro(tmp_path, monkeypatch):
+    """O processo de verdade, mas com dois discos de mentira no lugar dos do computador."""
+    from types import SimpleNamespace
+
+    from lara_search.nucleo import indexador
+
+    c, d = _discos(tmp_path)
+    lista = [{"id": "1", "raiz": c, "nome": "C"}, {"id": "2", "raiz": d, "nome": "D"}]
+    monkeypatch.setattr(indexador, "discos", lambda: lista)
+    monkeypatch.setattr("lara_search.plataforma.baixa_prioridade", lambda: None)
+    monkeypatch.setattr(indexador.mp, "parent_process", lambda: SimpleNamespace(is_alive=lambda: True))
+    dados = tmp_path / "dados"
+    dados.mkdir()
+    avisos = []
+
+    class Canal:
+        saiu = False
+        send = staticmethod(avisos.append)
+
+        def poll(self, tempo=0):
+            return not self.saiu and bool(avisos) and avisos[-1]["fase"] == "pronto"
+
+        def recv(self):
+            self.saiu = True
+            return ("sair",)
+
+    indexador._rodar(str(dados), Canal(), None)
+    registro._arquivo = None
+    assert avisos[-1]["total"] == 2 and avisos[-1]["pasta"] is None and avisos[-1]["discos"] == lista
+    assert {a["onde"] for a in avisos if a["fase"] == "lendo" and a["onde"]} <= {os.path.join(r, "sub") for r in (c, d)}
+    lista = lista[:1]  # o segundo disco foi desligado
+    os.rename(d, d + "_fora")
+    avisos.clear()
+    indexador._rodar(str(dados), Canal(), None)
+    registro._arquivo = None
+    assert avisos[-1]["total"] == 2

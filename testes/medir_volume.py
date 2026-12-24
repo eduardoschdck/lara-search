@@ -77,7 +77,7 @@ def principal(base: Path, n: int):
     banco = base / "indice.db"
     con = indice.abrir(banco)
     t = time.time()
-    varrer(con, str(docs))
+    varrer(con, [str(docs)])
     print(f"primeira varredura: {time.time() - t:.1f} s", flush=True)
     leitores = [Leitor() for _ in range(LEITORES)]
     t = time.time()
@@ -87,7 +87,7 @@ def principal(base: Path, n: int):
         l.encerrar()
     print(f"leitura com {LEITORES} leitores: {s:.0f} s ({n / s:.0f} arquivos/s)  {indice.resumo(con)}", flush=True)
     t = time.time()
-    varrer(con, str(docs))
+    varrer(con, [str(docs)])
     print(f"varredura sem mudanças: {time.time() - t:.1f} s, pendentes {indice.resumo(con)['pendentes']}")
     con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     con.close()

@@ -8,7 +8,7 @@ from .gerar_ficticios import gerar
 
 
 def indexar(con, raiz):
-    assert varrer(con, str(raiz))
+    assert varrer(con, [str(raiz)])
     leitores = [Leitor()]
     try:
         processar(con, leitores)

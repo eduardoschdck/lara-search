@@ -9,12 +9,13 @@ from PySide6.QtWidgets import QApplication
 
 from lara_search.nucleo import indice
 from lara_search.nucleo.documento import Documento
+from lara_search.tela import textos
 from lara_search.tela.cartao import Cartao
 from lara_search.tela.janela import POR_VEZ, Janela
 
 
 class _IndexadorFalso:
-    andamento = {"fase": "pronto", "pasta": "/x", "total": 40, "pendentes": 0, "erros": 0, "escaneados": 0}
+    andamento = {"fase": "pronto", "pasta": None, "onde": "", "discos": [{"id": "1", "raiz": "/", "nome": "Dados (D:)"}], "total": 40, "pendentes": 0, "erros": 0, "escaneados": 0}
 
     def conferir(self):
         return self.andamento
@@ -75,3 +76,38 @@ def test_so_vale_a_ultima_busca(janela):
         janela.procurar()
     janela.esperar(lambda: janela.total.text() == "Nenhum arquivo encontrado")
     assert not hasattr(janela, "lista") or janela.cartoes() == 0
+
+
+DISCOS = [
+    {"id": "1", "raiz": "C:\\", "nome": "Disco local (C:)"}, {"id": "2", "raiz": "D:\\", "nome": "Dados (D:)"},
+    {"id": "3", "raiz": "C:\\Fotos\\", "nome": "Fotos"},
+]
+
+
+@pytest.mark.parametrize("pasta, esperado", [
+    ("D:\\Contratos\\2024", "Dados (D:) › Contratos › 2024"),
+    ("D:\\", "Dados (D:)"),
+    ("C:\\Fotos\\Praia", "Fotos › Praia"),
+    ("C:\\Users\\jose\\Documents\\Casa", "Disco local (C:) › Usuários › jose › Documentos › Casa"),
+    ("C:\\Users\\jose\\OneDrive\\Desktop", "Disco local (C:) › Usuários › jose › OneDrive › Área de Trabalho"),
+    ("E:\\Outro", "E: › Outro"),
+])
+def test_onde_esta(pasta, esperado):
+    assert textos.lugar(pasta, DISCOS) == esperado
+
+
+def test_mostra_onde_esta_lendo(janela):
+    from PySide6.QtWidgets import QLabel
+
+    a = {**_IndexadorFalso.andamento, "fase": "lendo", "pendentes": 10, "onde": "/Contratos/Casa"}
+    janela._indexador.andamento = a
+    janela._andamento()
+    assert janela.onde.toolTip() == "Agora em: Dados (D:) › Contratos › Casa"
+    janela.campo.setText("fulano")
+    janela.procurar()
+    janela.esperar(lambda: janela.cartoes() == POR_VEZ)
+    assert janela.total.text() == "40 arquivos encontrados até agora"
+    assert "Onde está: Dados (D:) › x" in [r.text() for r in janela.lista.findChildren(QLabel)]
+    janela._indexador.andamento = {**a, "fase": "pronto", "pendentes": 0}
+    janela._andamento()
+    assert janela.onde.toolTip() == "Procura em: Dados (D:)"

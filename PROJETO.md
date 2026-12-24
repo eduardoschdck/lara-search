@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. O usuário final é o pai do desenvolvedor: idoso, não técnico, sem dificuldade de visão, audição ou mouse.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: instalador 0.2.2 (com o ícone e as cores do desenvolvedor) gerado no GitHub Actions; aguardando o teste do desenvolvedor em um Windows 11.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.3.0 lê todos os discos internos e mostra onde está lendo e onde está cada arquivo. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
 
 ## Como trabalhar neste projeto
 
@@ -85,8 +85,12 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 
 ### Arquivos
 
+- Por padrão entra o computador inteiro: todos os discos e partições internos, com letra ou montados em pasta (`discos()`). USB fica de fora até a etapa dos pen drives. Rede e discos virtuais (Google Drive) não entram.
+- "Onde procurar" permite limitar a uma pasta (config `lugar`; vazio é o computador inteiro). Isso tira o resto do índice.
+- Pastas de sistema, de programas, `AppData` e temporários não são percorridos (`pastas_ignoradas()`).
+- Disco interno que não responde ou some continua no índice.
 - Mudança detectada por tamanho e data de modificação.
-- Arquivos do OneDrive que estão só na nuvem não são lidos, pois isso forçaria o download. Contam como "não lidos" no diagnóstico.
+- Arquivos do OneDrive que estão só na nuvem não são lidos, pois isso forçaria o download (`so_na_nuvem()`, conferido antes de abrir). O texto já guardado de um arquivo que depois foi para a nuvem é mantido. Contam como "não lidos" no diagnóstico.
 - Pen drive identificado pelo volume, nunca pela letra.
 - Arquivos apagados do disco saem do índice. Arquivos de pen drive desconectado permanecem.
 
@@ -123,5 +127,6 @@ Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; 
 ## Pendências conhecidas
 
 - .doc: testado só com arquivo gerado pelo Mac, sem cabeçalho nem rodapé. Conferir na etapa 2 com arquivos fictícios salvos pelo Word. O mesmo vale para .doc e .xls com senha.
-- Pastas do sistema, atualização automática contínua e arquivos do OneDrive só na nuvem: etapa 3.
+- Atualização automática contínua, pen drives, HD externo e diagnóstico: etapa 3.
+- A primeira leitura do computador inteiro ainda não foi medida em um Windows real.
 - Falta conferir em um Windows 11 real: "Abrir", "Mostrar na pasta", avisos do SmartScreen, antivírus e aparência da tela. O GitHub Actions usa Windows Server.

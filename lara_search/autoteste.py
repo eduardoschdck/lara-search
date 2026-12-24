@@ -21,9 +21,8 @@ def executar(args: list[str]) -> int:
     con = indice.abrir(banco)
     antes = indice.resumo(con)["total"]
     con.close()
-    ix = Indexador(dados)
+    ix = Indexador(dados, docs)
     try:
-        ix.escolher_pasta(docs)
         fim = time.time() + 180
         while time.time() < fim:
             a = ix.conferir()

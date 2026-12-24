@@ -28,6 +28,7 @@ QLabel#mensagem { background: @FUNDO; color: @TEXTO_SUAVE; font-size: 17px; padd
 QFrame#cartao { background: #ffffff; border: 1px solid @LINHA; border-radius: 8px; }
 QLabel#nome { font-size: 17px; font-weight: 600; }
 QLabel#detalhe { color: @TEXTO_SUAVE; font-size: 14px; }
+QLabel#onde { color: @VERDE_ESCURO; font-size: 14px; }
 QLabel#trecho { padding: 4px 0; }
 QLabel#aviso { background: @VERDE_CLARO; color: @VERDE_ESCURO; border-left: 4px solid @VERDE_ICONE; padding: 6px 10px; font-size: 14px; }
 QLineEdit { background: #ffffff; border: 1px solid @BORDA; border-radius: 6px; padding: 9px 12px; font-size: 18px; }

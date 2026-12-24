@@ -23,17 +23,20 @@ class Cartao(QFrame):
     abrir = Signal(str)
     mostrar = Signal(str)
 
-    def __init__(self, r: Resultado, pasta_base: str):
+    def __init__(self, r: Resultado, discos: list[dict]):
         super().__init__()
         self.setObjectName("cartao")
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 14, 18, 14)
         v.setSpacing(4)
         v.addWidget(_rotulo(r.nome, "nome"))
-        onde = [textos.TIPOS.get(r.tipo, r.tipo), _pasta(r.pasta, pasta_base)]
+        onde = [textos.TIPOS.get(r.tipo, r.tipo)]
         if r.local:
             onde.append(r.local)
         v.addWidget(_rotulo("  ·  ".join(onde), "detalhe"))
+        onde_esta = _rotulo(f"Onde está: {textos.lugar(r.pasta, discos)}", "onde")
+        onde_esta.setToolTip(r.caminho)
+        v.addWidget(onde_esta)
         criado = f"Criado em {textos.data(r.criado)}" + (" (aproximada)" if r.criado_aprox else "")
         datas = _rotulo(f"Modificado em {textos.data(r.modificado)}  ·  {criado}", "detalhe")
         if r.criado_aprox:
@@ -56,14 +59,6 @@ class Cartao(QFrame):
         v.addLayout(botoes)
 
 
-def _pasta(pasta: str, base: str) -> str:
-    """Mostra a pasta a partir da escolhida: "Documentos › Contratos"."""
-    base = base.rstrip("/\\")
-    corte = max(base.rfind("/"), base.rfind("\\")) + 1
-    curto = pasta[corte:] if base and pasta.startswith(base) else pasta
-    return " › ".join(p for p in curto.replace("\\", "/").split("/") if p)
-
-
 def _destacar(trecho) -> str:
     return "".join(
         f'<span style="background-color:{CORES["DESTAQUE"]}">{html.escape(t)}</span>' if d else html.escape(t) for t, d in trecho
@@ -72,7 +67,8 @@ def _destacar(trecho) -> str:
 
 def _aviso(r: Resultado) -> str:
     if r.estado == "erro":
-        return f"Encontrado pelo nome. O conteúdo não pôde ser lido: {textos.MOTIVOS.get(r.motivo, 'erro').lower()}."
+        motivo = textos.MOTIVOS.get(r.motivo, "Erro")
+        return f"Encontrado pelo nome. O conteúdo não pôde ser lido: {motivo[0].lower()}{motivo[1:]}."
     if r.estado == "ocr":
         return "Encontrado pelo nome. É um documento escaneado, e o texto dele ainda não foi lido."
     if r.motivo == "parcial":

@@ -2,6 +2,7 @@
 
 import ctypes
 import os
+import struct
 import subprocess
 from pathlib import Path
 
@@ -58,6 +59,100 @@ def baixa_prioridade():
         raise ctypes.WinError(ctypes.get_last_error())
     disco = ctypes.c_uint32(1)  # prioridade baixa de leitura e gravação
     ctypes.WinDLL("ntdll").NtSetInformationProcess(eu, 33, ctypes.byref(disco), 4)
+
+
+def _barramento(k, volume: str) -> int | None:
+    """Como o disco está ligado (7 = USB). None se não houver um disco de verdade por trás."""
+    k.CreateFileW.restype = ctypes.c_void_p
+    # Acesso 0: só pergunta sobre o disco, não lê nem grava. Dispensa administrador.
+    alca = k.CreateFileW(ctypes.c_wchar_p(volume.rstrip("\\")), 0, 3, None, 3, 0, None)
+    if alca in (None, ctypes.c_void_p(-1).value):
+        return None
+    try:
+        saida, n = ctypes.create_string_buffer(1024), ctypes.c_uint32()
+        pergunta = ctypes.create_string_buffer(12)
+
+        def perguntar(codigo, entrada):
+            return k.DeviceIoControl(
+                ctypes.c_void_p(alca), ctypes.c_uint32(codigo), entrada, len(entrada) if entrada else 0,
+                saida, len(saida), ctypes.byref(n), None,
+            )
+
+        if perguntar(0x2D1400, pergunta) and n.value >= 32:  # IOCTL_STORAGE_QUERY_PROPERTY
+            return struct.unpack_from("<I", saida.raw, 28)[0]
+        # Volumes que juntam vários discos não respondem à anterior, mas têm extensões em disco.
+        # Discos inventados por programas (Google Drive, por exemplo) não têm.
+        if perguntar(0x560000, None):  # IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS
+            return 0
+        return None
+    finally:
+        k.CloseHandle(ctypes.c_void_p(alca))
+
+
+def _volumes(k):
+    """Todas as partições: (identificação, lugares em que aparecem)."""
+    k.FindFirstVolumeW.restype = ctypes.c_void_p
+    nome = ctypes.create_unicode_buffer(260)
+    busca = k.FindFirstVolumeW(nome, 260)
+    if busca in (None, ctypes.c_void_p(-1).value):
+        return
+    try:
+        while True:
+            lugares, n = ctypes.create_unicode_buffer(4096), ctypes.c_uint32()
+            if k.GetVolumePathNamesForVolumeNameW(nome, lugares, 4096, ctypes.byref(n)):
+                yield nome.value, [l for l in lugares[: n.value].split("\0") if l]
+            if not k.FindNextVolumeW(ctypes.c_void_p(busca), nome, 260):
+                return
+    finally:
+        k.FindVolumeClose(ctypes.c_void_p(busca))
+
+
+def discos() -> list[dict]:
+    """Discos e partições internos que aparecem no Windows. USB, rede e discos virtuais ficam de fora."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    sistema = os.environ.get("SystemDrive", "C:") + "\\"
+    achados = []
+    for volume, lugares in _volumes(k):
+        if not lugares:
+            continue  # partição sem letra: recuperação, inicialização
+        # Com letra e pasta ao mesmo tempo, vale a letra.
+        raiz = min(lugares, key=len)
+        eh_sistema = raiz.lower() == sistema.lower()
+        if not eh_sistema:
+            if k.GetDriveTypeW(ctypes.c_wchar_p(volume)) != 3:  # DRIVE_FIXED
+                continue
+            if _barramento(k, volume) in (None, 4, 7):  # 4 = FireWire, 7 = USB
+                continue
+        rotulo = ctypes.create_unicode_buffer(261)
+        k.GetVolumeInformationW(ctypes.c_wchar_p(volume), rotulo, 261, None, None, None, None, 0)
+        nome = rotulo.value or "Disco local"
+        if len(raiz) == 3:
+            nome += f" ({raiz[:2]})"
+        achados.append({"id": volume, "raiz": raiz, "nome": nome})
+    if not any(d["raiz"].lower() == sistema.lower() for d in achados):
+        achados.append({"id": "sistema", "raiz": sistema, "nome": f"Disco local ({sistema[:2]})"})
+    return sorted(achados, key=lambda d: (d["raiz"].lower() != sistema.lower(), d["raiz"].lower()))
+
+
+def pastas_ignoradas(raizes: list[str]) -> tuple[set[str], set[str]]:
+    """Caminhos completos e nomes de pasta que não são percorridos. Tudo em minúsculas."""
+    variaveis = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "TEMP", "TMP")
+    caminhos = {os.environ[v] for v in variaveis if os.environ.get(v)}
+    sistema = os.environ.get("SystemDrive", "C:") + "\\"
+    for n in ("Recovery", "PerfLogs", "MSOCache", "Config.Msi", "$WinREAgent", "$Windows.~BT", "$Windows.~WS"):
+        caminhos.add(os.path.join(sistema, n))
+    for raiz in raizes:
+        caminhos |= {os.path.join(raiz, n) for n in ("Program Files", "Program Files (x86)", "Windows.old")}
+        if os.path.isdir(os.path.join(raiz, "Windows", "System32")):
+            caminhos.add(os.path.join(raiz, "Windows"))
+    nomes = {"appdata", "$recycle.bin", "system volume information", "node_modules"}
+    return {os.path.normcase(os.path.normpath(c)) for c in caminhos}, nomes
+
+
+def so_na_nuvem(st: os.stat_result) -> bool:
+    """OneDrive e parecidos: abrir o arquivo forçaria o download."""
+    # OFFLINE, RECALL_ON_OPEN e RECALL_ON_DATA_ACCESS
+    return bool(getattr(st, "st_file_attributes", 0) & (0x1000 | 0x40000 | 0x400000))
 
 
 def preparar_programa():
