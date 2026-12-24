@@ -34,4 +34,23 @@ exe = EXE(
     PYZ(a.pure), a.scripts, exclude_binaries=True, name="LaraSearch",
     console=False, upx=False, icon=str(raiz / "empacotar/icone.ico") if sys.platform == "win32" else None, version=versao,
 )
-COLLECT(exe, a.binaries, a.datas, upx=False, name="LaraSearch")
+pasta = COLLECT(exe, a.binaries, a.datas, upx=False, name="LaraSearch")
+
+if sys.platform == "darwin":  # só para o desenvolvedor testar no Mac
+    BUNDLE(
+        pasta,
+        name="Lara Search.app",
+        icon=str(raiz / "empacotar/icone.icns"),
+        bundle_identifier="br.larasearch.app",
+        version=VERSAO,
+        info_plist={
+            "CFBundleDevelopmentRegion": "pt_BR",
+            "CFBundleLocalizations": ["pt_BR"],
+            "NSHighResolutionCapable": True,
+            "NSRequiresAquaSystemAppearance": True,
+            "NSDocumentsFolderUsageDescription": "Para ler os documentos da pasta que você escolher.",
+            "NSDesktopFolderUsageDescription": "Para ler os documentos da pasta que você escolher.",
+            "NSDownloadsFolderUsageDescription": "Para ler os documentos da pasta que você escolher.",
+            "NSRemovableVolumesUsageDescription": "Para ler os documentos do pen drive que você escolher.",
+        },
+    )

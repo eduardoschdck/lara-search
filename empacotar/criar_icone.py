@@ -21,3 +21,4 @@ quadro.resize((256, 256), Image.LANCZOS).save(raiz.parent / "lara_search/tela/ic
 tamanhos = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 copias = [quadro.resize((n, n), Image.LANCZOS) for n in tamanhos]
 copias[-1].save(raiz / "icone.ico", sizes=[(n, n) for n in tamanhos], append_images=copias[:-1])
+quadro.resize((512, 512), Image.LANCZOS).save(raiz / "icone.icns")  # versão do Mac

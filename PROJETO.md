@@ -37,6 +37,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - A versão fica em `lara_search/__init__.py` e em `pyproject.toml`. Aumentar as duas juntas a cada instalador novo.
 - `empacotar/lara.spec` (PyInstaller) e `empacotar/instalador.iss` (Inno Setup). O `AppId` do instalador nunca muda: é o que permite instalar por cima.
 - `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que instala, busca, abre a janela, reinstala por cima e desinstala.
+- No Mac, o mesmo `lara.spec` cria `dist/Lara Search.app`, só para o desenvolvedor testar. Instalar: copiar para `/Applications`.
 - `LaraSearch --autoteste PASTA RESULTADO.json TERMO...` confere o programa empacotado sem abrir janela e grava só contagens.
 - O instalador não tem assinatura digital: o SmartScreen avisa, e o Controle Inteligente de Aplicativos do Windows 11, se estiver ligado, pode bloquear sem opção de continuar.
 - O ícone é desenho do desenvolvedor: `empacotar/lara-search-icone.webp`. `empacotar/criar_icone.py` gera o `.ico` e o `.png` a partir dele.
