@@ -155,3 +155,40 @@ def _parte_telefone(pedaco, f, dentro) -> Parte:
 def _parte(grupo) -> Parte:
     termos = tuple(t.texto for t in grupo)
     return Parte(termos, not termos[0][0].isdigit())
+
+
+_DEPOIS_DO_ROTULO = re.compile(r"(?<![0-9a-z])(cpf|cnpj|cgc)[ :.]*(?:(?:n|no|nr|numero)[ :.]+)?(?=[0-9a-z])")
+_NUMERO_CPF = re.compile(r"\d+(?:[ ./-]+\d+)*")
+_NUMERO_CNPJ = re.compile(r"[0-9a-z]+(?:[./-]+[0-9a-z]+)*")
+_PEDACO_CPF = re.compile(r"(?<![0-9a-z.,/-])\d{3}\.\d{3}\.\d{3}(?:-\d?)?(?![0-9a-z.,/-])")
+_PEDACO_CNPJ = re.compile(r"(?<![0-9a-z.,/-])[0-9a-z]{2}\.[0-9a-z]{3}\.[0-9a-z]{3}/(?:[0-9a-z]{1,4}(?:-\d?)?)?(?![0-9a-z.,/-])")
+
+
+def incompleto(digitado: str) -> tuple[str, int] | None:
+    """O CPF ou CNPJ foi digitado pela metade?
+
+    Devolve ("cpf" ou "cnpj", quantos algarismos) quando é certo, ou ("talvez", quantos)
+    quando é só um número comprido que não tem o tamanho de nenhum dos dois.
+    """
+    # O que está entre aspas é procurado como foi escrito.
+    texto = " ".join(dobrar(limpar(digitado.translate(_ASPAS))).split('"')[::2])
+    termos = [t.texto for t in separar(texto)[0]]
+    if any((len(t) == 11 and t.isdigit()) or (len(t) == 14 and t[-2:].isdigit()) for t in termos):
+        return None
+
+    def contar(s):
+        return sum(c.isalnum() for c in s)
+
+    if m := _DEPOIS_DO_ROTULO.search(texto):
+        tipo = "cpf" if m[1] == "cpf" else "cnpj"
+        achados = [x[0] for p in (_NUMERO_CPF, _NUMERO_CNPJ)[: 1 if tipo == "cpf" else 2] if (x := p.match(texto, m.end()))]
+        achados = [a for a in achados if any(c.isdigit() for c in a)]
+        return (tipo, max(map(contar, achados))) if achados else None
+    if m := _PEDACO_CNPJ.search(texto):
+        return "cnpj", contar(m[0])
+    if m := _PEDACO_CPF.search(texto):
+        return "cpf", contar(m[0])
+    if any(t in ROTULOS_MATRICULA or t in _ROTULOS_FONE for t in termos):
+        return None
+    compridos = [len(t) for t in termos if t.isdigit() and 6 <= len(t) <= 13]
+    return ("talvez", max(compridos)) if compridos else None

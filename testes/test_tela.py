@@ -236,3 +236,39 @@ def test_avisa_que_o_texto_pode_estar_desatualizado(janela, motivo):
     janela.esperar(lambda: janela.total.text() == "1 arquivo encontrado" and janela.cartoes() == 1)
     avisos = [r.text() for r in janela.lista.findChildren(QLabel) if r.objectName() == "aviso"]
     assert len(avisos) == 1 and "pode estar desatualizado" in avisos[0] and "tentar" in avisos[0]
+
+
+def _mensagem(j):
+    r = j.rolagem.widget()
+    return r.text() if r.objectName() == "mensagem" else ""
+
+
+def test_explica_o_cpf_incompleto(janela_cheia):
+    j = janela_cheia
+    j.campo.setText("123.456.789")
+    j.procurar()
+    j.esperar(lambda: j.total.text() == "Nenhum arquivo encontrado")
+    assert "O CPF tem 11 números, e foram digitados 9" in _mensagem(j) and "número inteiro" in _mensagem(j)
+    j.campo.setText("cnpj 11.222.333")
+    j.tipo.setCurrentIndex(1)  # nem com filtro ligado a explicação some
+    j.procurar()
+    j.esperar(lambda: "CNPJ tem 14" in _mensagem(j))
+    j.tipo.setCurrentIndex(0)
+    j.campo.setText("1234567")  # pode ser CPF, CNPJ ou outro número qualquer
+    j.procurar()
+    j.esperar(lambda: "Se for um CPF" in _mensagem(j))
+    assert "número inteiro" in _mensagem(j)
+    j.campo.setText("zzzz")
+    j.procurar()
+    j.esperar(lambda: "escrito certo" in _mensagem(j))
+
+
+def test_avisa_mesmo_quando_ha_resultados(janela_cheia):
+    j = janela_cheia
+    j.campo.setText("cpf 12345")  # acha a matrícula 12.345
+    j.procurar()
+    j.esperar(lambda: j.cartoes() > 0)
+    assert j.numero_incompleto.isVisible() and "O CPF tem 11 números, e foram digitados 5" in j.numero_incompleto.text()
+    j.campo.setText("joão")
+    j.procurar()
+    j.esperar(lambda: j.cartoes() > 0 and not j.numero_incompleto.isVisible())

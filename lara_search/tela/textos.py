@@ -64,6 +64,15 @@ def nome_arquivo(nome: str) -> str:
     return "Meus lugares (Google Earth)" if nome.lower() == "myplaces.kml" else nome
 
 
+def numero_incompleto(tipo: str, n: int) -> str:
+    if tipo == "talvez":
+        return ("Se for um CPF (11 números) ou um CNPJ (14 números ou letras), digite o número inteiro. "
+                "Pela metade, ele não é encontrado.")
+    nome, certo = ("O CPF", "11 números") if tipo == "cpf" else ("O CNPJ", "14 números ou letras")
+    foram = "foi digitado 1" if n == 1 else f"foram digitados {n}"
+    return f"{nome} tem {certo}, e {foram}. Digite o número inteiro, com ou sem pontos, para encontrar."
+
+
 def encontrados(n: int, terminou=True) -> str:
     fim = "" if terminou else " até agora"
     if n == 0:

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..nucleo import ficha, indice, mapas, registro
-from ..nucleo.consulta import interpretar
+from ..nucleo.consulta import incompleto, interpretar
 from ..nucleo.indice import Filtro
 from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
 from . import textos
@@ -219,6 +219,14 @@ class Janela(QMainWindow):
         self.barra = barra
         v.addWidget(barra)
 
+        self.numero_incompleto = QLabel("", objectName="aviso")
+        self.numero_incompleto.setWordWrap(True)
+        faixa = QHBoxLayout()
+        faixa.setContentsMargins(20, 0, 20, 0)
+        faixa.addWidget(self.numero_incompleto)
+        self.numero_incompleto.hide()
+        v.addLayout(faixa)
+
         self.rolagem = QScrollArea(widgetResizable=True)
         self.rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         self.rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -346,13 +354,21 @@ class Janela(QMainWindow):
             return  # resposta de uma busca que já foi trocada
         self.total.setText(textos.encontrados(total, self._terminou()))
         self.barra.show()
+        falta = incompleto(self._ultima[0])
+        certo = falta is not None and falta[0] != "talvez"
+        self.numero_incompleto.setText(textos.numero_incompleto(*falta) if certo else "")
+        self.numero_incompleto.setVisible(certo and total > 0)
         if not total:
             f = self._ultima[1]
             dica = "Confira se está escrito certo ou tente só uma parte do nome."
-            if f.de or f.ate or f.tipo:
+            if certo:
+                dica = textos.numero_incompleto(*falta)
+            elif f.de or f.ate or f.tipo:
                 dica = 'Há filtros ligados. Clique em "Limpar filtros" para procurar em tudo.'
             elif f.nome and self._ultima[0]:
                 dica = "Nenhum arquivo tem as duas coisas. Tente deixar o nome do arquivo em branco."
+            elif falta:
+                dica = textos.numero_incompleto(*falta)
             elif not self._terminou():
                 dica = "O computador ainda está sendo lido. Tente de novo mais tarde."
             self._mensagem(dica, barra=True)
@@ -447,6 +463,7 @@ class Janela(QMainWindow):
         r.setWordWrap(True)
         self.rolagem.setWidget(r)
         self.barra.setVisible(barra)
+        self.numero_incompleto.hide()
 
     # ---------- arquivos ----------
 
