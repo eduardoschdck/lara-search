@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. Feito para quem não é técnico.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.5.1 lê todos os discos internos, mostra o progresso, onde está lendo e onde está cada arquivo, avisa quando termina, busca também só pelo nome do arquivo e ordena por nome. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: o programa lê todos os discos internos, mostra o progresso e onde está cada arquivo. A versão 0.6.0 acrescentou atualização automática, início com o Windows, "Ver", "Você quis dizer", "Copiar arquivo" e "Preciso de ajuda"; falta o teste do desenvolvedor antes de publicar. Falta da etapa 3: pen drives.
 
 ## Como trabalhar neste projeto
 
@@ -37,7 +37,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 
 - A versão fica em `lara_search/__init__.py` e em `pyproject.toml`. Aumentar as duas juntas a cada instalador novo.
 - `empacotar/lara.spec` (PyInstaller) e `empacotar/instalador.iss` (Inno Setup). O `AppId` do instalador nunca muda: é o que permite instalar por cima.
-- `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que instala, busca, abre a janela, reinstala por cima e desinstala.
+- `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que atualiza a partir da 0.5.1, instala, busca, abre a janela, confere o início escondido, reinstala por cima e desinstala.
 - No Mac, o mesmo `lara.spec` cria `dist/Lara Search.app`, só para o desenvolvedor testar. Instalar: copiar para `/Applications`.
 - `LaraSearch --autoteste PASTA RESULTADO.json TERMO...` confere o programa empacotado sem abrir janela e grava só contagens.
 - O instalador não tem assinatura digital: o SmartScreen avisa, e o Controle Inteligente de Aplicativos do Windows 11, se estiver ligado, pode bloquear sem opção de continuar.
@@ -84,6 +84,16 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - Campo "Nome do arquivo" é opcional e soma com o principal: o arquivo precisa atender aos dois. Arquivo novo já é achado pelo nome antes de ser lido.
 - Ordem alfabética sem acentos e com "2" antes de "10" (`ordem_nome`).
 - Ordem por relevância: palavras juntas primeiro, separadas depois.
+- "Você quis dizer" (`sugestao.py`): só com poucos resultados, sem algarismo nem aspas, e depois que os resultados já estão na tela. Nunca entra na lista: é um botão que faz outra busca.
+
+### Ver, ajuda e atualização automática
+
+- "Ver" (`visao.py` e `tela/ver.py`): mostra na hora o texto guardado e troca pelo original, lido em processo separado com limite de 20 segundos. Se não der, fica o texto guardado, com aviso. No PDF mostra a imagem da página; no escaneado, o texto vai embaixo, sem marca na imagem.
+- "Preciso de ajuda" (`diagnostico.py`): só totais e códigos. Do registro só passam linhas no formato exato conhecido. O texto aparece antes de salvar.
+- Conferência automática: intervalo de 20 vezes o tempo da última conferência, entre 5 minutos e 2 horas; na bateria, 4 vezes maior e um arquivo lido por vez. Até 50 arquivos mudados (`POUCAS`), sem barra de progresso.
+- "Iniciar com o Windows": valor `LaraSearch` em `HKCU\...\Run`, com `--escondido`. Ligado, há ícone perto do relógio e o X só esconde. Pergunta uma única vez (`preferencias.json`). O desinstalador apaga o valor.
+- Abrir com o programa já aberto cria o arquivo vazio `mostrar` na pasta do índice, e a janela que existe aparece.
+- Ações pouco usadas ficam nos botões "Mais", do resultado e do rodapé.
 
 ### Escaneados, mapas, vencimentos e ficha
 
@@ -125,7 +135,7 @@ Na raiz:
 
 ## Só dá para testar no Windows
 
-Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; pen drives; permissão da pasta do índice; início junto com o Windows; arquivos do OneDrive só na nuvem; datas de criação do Windows; .doc e .xls gravados por Word e Excel antigos; "Mostrar na pasta"; associação de KML; velocidade no computador do usuário.
+Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; pen drives; permissão da pasta do índice; início junto com o Windows, ícone perto do relógio e aviso do X; colar o arquivo copiado no WhatsApp, no e-mail e em pastas; notebook na bateria; arquivos do OneDrive só na nuvem; datas de criação do Windows; .doc e .xls gravados por Word e Excel antigos; "Mostrar na pasta"; associação de KML; velocidade no computador do usuário.
 
 ## Etapas
 
@@ -144,6 +154,6 @@ Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; 
 ## Pendências conhecidas
 
 - .doc: testado só com arquivo gerado pelo Mac, sem cabeçalho nem rodapé. Conferir na etapa 2 com arquivos fictícios salvos pelo Word. O mesmo vale para .doc e .xls com senha.
-- Atualização automática contínua, pen drives, HD externo e diagnóstico: etapa 3.
+- Pen drives e HD externo: etapa 3.
 - A primeira leitura do computador inteiro ainda não foi medida em um Windows real.
 - Falta conferir em um Windows 11 real: "Abrir", "Mostrar na pasta", avisos do SmartScreen, antivírus e aparência da tela. O GitHub Actions usa Windows Server.
