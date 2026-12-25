@@ -4,7 +4,7 @@
 
 # Lara Search
 
-**Encontre documentos pelo que está escrito neles, sem que nada saia do seu computador.**
+**Encontre seus documentos pelo que você lembra deles: um nome, um CPF, uma matrícula. Feito para quem não é técnico.**
 
 [![Instalador do Windows](https://github.com/eduardoschdck/lara-search/actions/workflows/instalador.yml/badge.svg)](https://github.com/eduardoschdck/lara-search/actions/workflows/instalador.yml)
 [![Versão](https://img.shields.io/github/v/release/eduardoschdck/lara-search?label=vers%C3%A3o)](https://github.com/eduardoschdck/lara-search/releases/latest)
@@ -24,14 +24,32 @@ Quem trabalha com documentos acumula anos de contratos, escrituras, certidões e
 
 O Lara Search nasceu para resolver isso para alguém que não é técnico. Você digita o que lembra, e ele mostra os arquivos, o trecho encontrado e onde cada um está.
 
-Três ideias guiam o projeto:
+Quatro ideias guiam o projeto:
 
+- **Simplicidade:** uma tela, botões com nome e avisos em português simples. Se uma função precisar de manual, ela ainda não está pronta.
+- **Documentos brasileiros:** CPF, CNPJ, matrícula de imóvel e telefone são encontrados com ou sem pontuação.
 - **Privacidade:** a leitura e a busca acontecem no seu computador, sem internet, sem conta e sem coleta de dados.
-- **Simplicidade:** uma tela, botões com nome e nenhuma mensagem técnica.
-- **Documentos brasileiros:** CPF, CNPJ e matrícula de imóvel são encontrados com ou sem pontuação.
+- **Cuidado com os arquivos:** o programa só lê. Ele nunca altera, move nem apaga documentos.
 
 > [!NOTE]
 > O projeto está em fase de testes. O instalador é conferido automaticamente no Windows Server, mas ainda faltam testes em computadores comuns com Windows 11.
+
+## Para quem ele foi feito
+
+Para quem guarda anos de contratos, escrituras, certidões e planilhas e não quer aprender um programa complicado para achar um deles. Também serve para quem cuida do computador dos pais, de um escritório pequeno ou de um cartório.
+
+### Em que ele é diferente
+
+Já existem bons buscadores de conteúdo, como o [AnyTXT Searcher](https://anytxt.net), o [DocFetcher](https://docfetcher.sourceforge.net) e o [Recoll](https://www.recoll.org). Eles são gerais e atendem muitos tipos de arquivo e de uso. O Lara Search faz menos coisas, com foco em documentos brasileiros e em pessoas sem conhecimento técnico.
+
+| Se você precisa de... | Melhor escolha |
+|---|---|
+| Achar documentos por nome, CPF, CNPJ, matrícula ou telefone | Lara Search |
+| Reunir os documentos de uma pessoa, empresa ou imóvel pelo CPF, CNPJ ou matrícula | Lara Search |
+| Ver contratos e certidões que estão para vencer | Lara Search |
+| Um programa simples para alguém que não é técnico | Lara Search |
+| Buscar em e-books, código-fonte ou formatos menos comuns | Um buscador geral |
+| Usar expressões regulares ou busca avançada | Um buscador geral |
 
 ## O que ele faz
 
@@ -175,9 +193,14 @@ As decisões técnicas estão em [PROJETO.md](PROJETO.md).
 
 ## Próximos passos
 
+- [ ] Atualização automática da busca quando os arquivos mudam, com o programa aberto
+- [ ] Ver o documento antes de abrir
+- [ ] Sugestão de grafias parecidas
+- [ ] Copiar arquivo
+- [ ] Diagnóstico para suporte
 - [ ] Pen drives e HDs externos
-- [ ] Atualização contínua enquanto o programa está aberto
-- [ ] Tela de diagnóstico
+- [ ] Fotos de documentos
+- [ ] Mais formatos de arquivo
 - [ ] Assinatura digital dos instaladores
 
 ## Como contribuir

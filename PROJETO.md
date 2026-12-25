@@ -11,6 +11,7 @@ Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, C
 - Desenvolvimento no Mac, depois teste em um Windows.
 - Dizer sempre o que não pôde ser testado no Mac.
 - E-mail está fora do escopo.
+- Critério para funções novas: "Uma função só entra se ajudar uma pessoa leiga a achar, reconhecer ou usar um documento, sem exigir explicação".
 
 ## Regras que não podem ser quebradas
 
