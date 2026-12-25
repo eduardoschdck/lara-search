@@ -77,6 +77,7 @@ def montar(con, pasta: Path) -> str:
         f"Tamanho do índice: {_tamanho(tamanho)}",
         f"Procura em: {'só uma pasta' if indice.ler_config(con, 'lugar') else 'computador inteiro'}",
         f"Discos internos: {len(indice.ler_config(con, 'discos', []))}",
+        f"Pen drives e HDs externos na busca: {sum(bool(e['incluir']) for e in indice.ler_config(con, 'externos', []))}",
         "",
         "Motivos de não leitura:",
         *([f"  {_MOTIVOS.get(m, 'Outro')}: {n}" for m, n in motivos] or ["  nenhum"]),

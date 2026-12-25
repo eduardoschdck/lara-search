@@ -20,9 +20,13 @@ class JanelaVer(QDialog):
     abrir = Signal(str)
     preparar = Signal(object)  # None: o texto guardado; senão, o que foi lido agora do original
 
-    def __init__(self, pai, r, digitado, servir=visao.servir, tempo_limite=visao.TEMPO_LIMITE):
+    def __init__(self, pai, r, digitado, caminho="", conecte="", servir=visao.servir, tempo_limite=visao.TEMPO_LIMITE):
         super().__init__(pai, windowTitle=f"Ver: {textos.nome_arquivo(r.nome)}")
+        """"caminho" vazio: usa o do resultado. None: o pen drive não está ligado, e "conecte" explica."""
         self.r, self.digitado = r, digitado
+        self._caminho = r.caminho if caminho == "" else caminho
+        self._conecte = conecte
+        self._leitor_serve = self._caminho is not None  # falso se a página do PDF não puder ser mostrada
         self._servir, self._limite = servir, tempo_limite
         self._leitor = None
         self._fila = None  # próximo pedido ao processo separado; só o último interessa
@@ -114,11 +118,13 @@ class JanelaVer(QDialog):
             self._mostrar()
         if original:
             self.aviso.hide()
+        elif self._caminho is None:
+            self._sem_original(self._conecte)
         elif self.r.tipo == "pdf":
             if fonte is None:
                 self._pedir_pagina(1)
         else:
-            self._pedir(("ler", self.r.caminho, None))
+            self._pedir(("ler", self._caminho, None))
 
     def _ir(self, passo):
         self.n = max(0, min(len(self.fonte.ocorrencias) - 1, self.n + passo))
@@ -142,8 +148,6 @@ class JanelaVer(QDialog):
         else:
             self._mostrar_texto(self.texto, atual)
             self.meio.setCurrentWidget(self.texto)
-
-    _leitor_serve = True  # vira falso se a página do PDF não puder ser mostrada
 
     def _mostrar_texto(self, campo, atual):
         a, b = self.fonte.trecho(atual)
@@ -212,7 +216,7 @@ class JanelaVer(QDialog):
         if self._pagina is None:
             self.meio.setCurrentWidget(self.espera)
         largura = max(400, self.width() - 60)
-        self._pedir(("pagina", self.r.caminho, (numero, self.digitado, round(largura * self.devicePixelRatioF()))))
+        self._pedir(("pagina", self._caminho, (numero, self.digitado, round(largura * self.devicePixelRatioF()))))
 
     def _pedir(self, pedido):
         self._fila = pedido
@@ -251,14 +255,14 @@ class JanelaVer(QDialog):
 
     def _conferir_mudanca(self):
         try:
-            mudou = abs(os.stat(self.r.caminho).st_mtime - self.r.modificado) > 2
+            mudou = abs(os.stat(self._caminho).st_mtime - self.r.modificado) > 2
         except OSError:
             mudou = False
         if mudou:
             self._avisar("Este arquivo mudou depois da última leitura. A página pode não ser a mesma.")
 
     def _sem_original(self, motivo):
-        porque = textos.motivo_original(motivo)
+        porque = self._conecte if self._caminho is None else textos.motivo_original(motivo)
         if self.fonte is None:
             self.espera.setText(f"Não foi possível mostrar este documento. {porque}")
             self.meio.setCurrentWidget(self.espera)

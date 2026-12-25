@@ -39,9 +39,12 @@ class Cartao(QFrame):
         if r.escaneado:
             onde.append("documento escaneado")
         v.addWidget(rotulo("  ·  ".join(onde), "detalhe"))
-        onde_esta = rotulo(f"Onde está: {textos.lugar(r.pasta, discos)}", "onde")
-        onde_esta.setToolTip(r.caminho)
-        v.addWidget(onde_esta)
+        self._pasta = r.pasta
+        self._onde = rotulo("", "onde")
+        self.situar(discos)
+        if not r.caminho.startswith("*"):  # nos pen drives, só a identificação interna
+            self._onde.setToolTip(r.caminho)
+        v.addWidget(self._onde)
         criado = f"Criado em {textos.data(r.criado)}" + (" (aproximada)" if r.criado_aprox else "")
         datas = rotulo(f"Modificado em {textos.data(r.modificado)}  ·  {criado}", "detalhe")
         if r.criado_aprox:
@@ -74,6 +77,10 @@ class Cartao(QFrame):
         botoes.addWidget(mais)
         botoes.addStretch()
         v.addLayout(botoes)
+
+    def situar(self, discos: list[dict]):
+        """Chamado de novo quando um pen drive é conectado ou retirado."""
+        self._onde.setText(f"Onde está: {textos.lugar(self._pasta, discos)}")
 
 
 def _destacar(trecho) -> str:

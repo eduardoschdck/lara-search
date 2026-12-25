@@ -119,20 +119,30 @@ def lugar(pasta: str, discos: list[dict]) -> str:
         i = 3 if len(partes) > 3 and partes[2].startswith("OneDrive") else 2
         if len(partes) > i:
             partes[i] = _PASTAS.get(partes[i].lower(), partes[i])
-    return " › ".join(([disco["nome"]] if disco else []) + partes)
+    return " › ".join(([disco["nome"]] if disco else []) + partes) + (" (não está conectado)" if disco and disco.get("fora") else "")
 
 
 def onde_procura(a: dict) -> str:
     if a["pasta"]:
-        return f"Só nesta pasta: {lugar(a['pasta'], a['discos'])}"
-    nomes = [d["nome"] for d in a["discos"]]
+        incluidos = [e["nome"] for e in a.get("externos", []) if e["incluir"] and e["raiz"]]
+        return f"Só nesta pasta: {lugar(a['pasta'], a['discos'])}" + (f". Também em: {', '.join(incluidos)}" if incluidos else "")
+    nomes = [d["nome"] for d in a["discos"] if d.get("incluir", True) and not d.get("fora")]
     if not nomes:
         return ""
     return "Procura em: " + (nomes[0] if len(nomes) == 1 else f"{', '.join(nomes[:-1])} e {nomes[-1]}")
 
 
 def lendo_agora(a: dict) -> str:
-    return f"Agora em: {lugar(a['onde'], a['discos'])}" if a["onde"] else ""
+    if not a["onde"]:
+        return ""
+    espere = ". Espere terminar para retirar." if a["onde"].startswith("*") else ""
+    return f"Agora em: {lugar(a['onde'], a['discos'])}{espere}"
+
+
+def externo(e: dict) -> str:
+    """Situação de um pen drive ou HD externo na lista."""
+    ligado = "Conectado" if e["raiz"] else "Não está conectado"
+    return f"{ligado}  ·  {na_busca(e['arquivos'])}" if e["incluir"] else f"{ligado}  ·  Fora da busca"
 
 
 def trabalhando(a: dict) -> bool:
@@ -156,7 +166,7 @@ def porcentagem(a: dict) -> int | None:
 def progresso(a: dict) -> str:
     total, faltam = a["total"], a["pendentes"]
     if a["fase"] == "procurando":
-        return "Ainda procurando arquivos no computador…" + (f" {numero(faltam)} para ler até agora." if faltam else "")
+        return "Ainda procurando arquivos…" + (f" {numero(faltam)} para ler até agora." if faltam else "")
     if so_escaneados(a):
         prontas = numero(a["paginas"] - a["paginas_faltam"])
         return f"Lendo os documentos escaneados: página {prontas} de {numero(a['paginas'])} ({porcentagem(a)}%). O resto já está pronto."

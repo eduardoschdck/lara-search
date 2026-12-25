@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..nucleo import diagnostico, ficha, indice, mapas, registro, sugestao, visao
+from ..nucleo import diagnostico, externos, ficha, indice, mapas, registro, sugestao, visao
 from ..nucleo.consulta import incompleto, interpretar
 from ..nucleo.indice import Filtro
 from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
@@ -23,6 +23,7 @@ from .balao import Balao
 from .bandeja import Bandeja
 from .cartao import Cartao
 from .ficha import JanelaFicha
+from .externos import JanelaExternos, PerguntaExterno
 from .ver import JanelaVer
 from .vencimentos import PERIODOS, JanelaVencimentos, intervalo
 
@@ -153,7 +154,9 @@ class Janela(QMainWindow):
         self._buscador.ficha_pronta.connect(self._ficha_pronta)
         self._pedir_visao.connect(self._buscador.preparar_visao)
         self._buscador.visao_pronta.connect(self._visao_pronta)
-        self._janela_ficha = self._janela_ver = None
+        self._janela_ficha = self._janela_ver = self._janela_externos = None
+        self._perguntados: set[str] = set()  # pen drives já mostrados desde que foram conectados
+        self._ligados = None
         self._linha.start()
 
         self._relogio = QTimer(self)
@@ -282,6 +285,9 @@ class Janela(QMainWindow):
         menu = QMenu(escolher)
         menu.addAction("No computador inteiro", self._computador_inteiro)
         menu.addAction("Só em uma pasta…", self._escolher_pasta)
+        menu.addSeparator()
+        menu.addAction("Pen drives e HDs externos…", self._mostrar_externos)
+        self.onde_procurar = escolher
         escolher.setMenu(menu)
         r.addLayout(textos_rodape, 1)
         mais = self.mais_opcoes = QPushButton("Mais")
@@ -514,7 +520,8 @@ class Janela(QMainWindow):
     def _ver(self, r, digitado):
         if self._janela_ver is not None:
             self._janela_ver.close()
-        j = self._janela_ver = JanelaVer(self._janela_ficha or self, r, digitado)
+        j = self._janela_ver = JanelaVer(
+            self._janela_ficha or self, r, digitado, self._real(r.caminho), self._conecte(r.caminho))
         j.abrir.connect(self._abrir)
         j.preparar.connect(lambda dados: self._pedir_visao.emit(j, dados))
         j.finished.connect(lambda: self._fechou_ver(j))
@@ -562,16 +569,16 @@ class Janela(QMainWindow):
     # ---------- arquivos ----------
 
     def _abrir(self, caminho):
-        if self._existe(caminho) and not abrir_arquivo(caminho):
+        if (caminho := self._existe(caminho)) and not abrir_arquivo(caminho):
             self._avisar("Não foi possível abrir este arquivo. Talvez falte o programa que abre esse tipo.")
 
     def _mostrar(self, caminho):
-        if self._existe(caminho):
+        if caminho := self._existe(caminho):
             mostrar_na_pasta(caminho)
 
     def _copiar(self, caminho):
         """Copia o próprio arquivo, como o "Copiar" do Windows. O original não é aberto nem alterado."""
-        if self._existe(caminho):
+        if caminho := self._existe(caminho):
             dados = QMimeData()
             dados.setUrls([QUrl.fromLocalFile(caminho)])
             QApplication.clipboard().setMimeData(dados)
@@ -582,18 +589,23 @@ class Janela(QMainWindow):
         # Uma cópia só com este item, na pasta protegida do índice. O arquivo da pessoa não é tocado.
         copia = Path(self._banco).parent / "ver no mapa.kml"
         try:
-            copia.write_text(mapas.recortar(r.caminho, n, nome, (lat, lon)), "utf-8")
+            copia.write_text(mapas.recortar(self._real(r.caminho) or "", n, nome, (lat, lon)), "utf-8")
             abriu = abrir_mapa(str(copia))
         except OSError:
             abriu = False
         if not abriu:  # sem programa de mapas: só a coordenada vai para o navegador
             QDesktopServices.openUrl(QUrl(f"https://www.google.com/maps/search/?api=1&query={lat},{lon}"))
 
-    def _existe(self, caminho) -> bool:
-        if os.path.exists(caminho):
-            return True
+    def _existe(self, caminho) -> str | None:
+        """O caminho de verdade, ou None depois de explicar por que não dá para abrir."""
+        real = self._real(caminho)
+        if real is None:
+            self._avisar(self._conecte(caminho))
+            return None
+        if os.path.exists(real):
+            return real
         self._avisar("Este arquivo não está mais no lugar. Ele pode ter sido movido ou apagado.")
-        return False
+        return None
 
     def _avisar(self, texto):
         caixa = QMessageBox(QMessageBox.Icon.Information, "Lara Search", texto, parent=self)
@@ -635,6 +647,59 @@ class Janela(QMainWindow):
         self.nao_lidos.setVisible(n > 0)
         self.nao_lidos.setText(f"Arquivos não lidos ({textos.numero(n)})")
         self.atualizar.setEnabled(a["fase"] != "procurando")
+        self._conferir_externos(a)
+
+    # ---------- pen drives e HDs externos ----------
+
+    def _conferir_externos(self, a):
+        lista = a.get("externos", [])
+        ligados = {e["id"]: e["raiz"] for e in lista if e["raiz"]}
+        if ligados != self._ligados:
+            self._ligados = ligados
+            for onde in (self, self._janela_ficha):
+                for c in onde.findChildren(Cartao) if onde else ():
+                    c.situar(a["discos"])
+        if self._janela_externos is not None:
+            self._janela_externos.atualizar(lista)
+        self._perguntados &= set(ligados)
+        novo = next((e for e in lista if e["incluir"] is None and e["id"] not in self._perguntados), None)
+        if novo is None or QApplication.activeModalWidget() is not None:
+            return
+        if self.isVisible():
+            self._perguntados.add(novo["id"])
+            p = PerguntaExterno(self, novo)
+            p.respondeu.connect(self._responder_externo)
+            p.finished.connect(p.deleteLater)
+            p.open()
+        elif self.bandeja.ativa and self._avisado != novo["id"]:
+            self._avisado = novo["id"]
+            self.bandeja.avisar("Pen drive ou HD externo novo. Clique aqui para incluir os documentos dele na busca.")
+
+    _avisado = None
+
+    def _responder_externo(self, id_, incluir, nome):
+        if incluir:
+            self._avisar_fim = True
+        self._indexador.externo(id_, incluir, nome)
+
+    def _mostrar_externos(self):
+        j = self._janela_externos = JanelaExternos(self)
+        j.atualizar(self._estado_atual.get("externos", []))
+        j.responder.connect(self._responder_externo)
+        j.exec()
+        self._janela_externos = None
+        j.deleteLater()
+
+    def _real(self, caminho) -> str | None:
+        """O caminho para abrir agora. None se está em um pen drive que não está ligado."""
+        return externos.real(caminho, {e["id"]: e["raiz"] for e in self._estado_atual.get("externos", []) if e["raiz"]})
+
+    def _conecte(self, caminho) -> str:
+        id_ = externos.dono(caminho)
+        nome = next((e["nome"] for e in self._estado_atual.get("externos", []) if e["id"] == id_), "o pen drive")
+        return f'Este arquivo está em "{nome}", que não está conectado. Conecte para abrir.'
+
+    # ---------- andamento ----------
 
     def _mostrar_progresso(self, a):
         trabalhando = textos.trabalhando(a)
@@ -673,7 +738,7 @@ class Janela(QMainWindow):
 
     def _escolher_pasta(self):
         atual = self._estado_atual["pasta"]
-        p = QFileDialog.getExistingDirectory(self, "Escolha a pasta em que o Lara Search vai procurar", atual or "")
+        p = QFileDialog.getExistingDirectory(self, "Escolha a pasta em que o Lara Search vai procurar", self._real(atual or "") or "")
         if p and (atual or self._confirmar_so_pasta()):
             self._avisar_fim = True
             self._indexador.escolher_lugar(os.path.normpath(p))
@@ -682,7 +747,7 @@ class Janela(QMainWindow):
         caixa = QMessageBox(
             QMessageBox.Icon.Question, "Lara Search",
             "A busca vai mostrar só os arquivos desta pasta.\n\nSeus arquivos não são alterados. Para voltar ao "
-            "computador inteiro, ele terá de ser lido de novo, e isso pode demorar.", parent=self)
+            "computador inteiro, ele terá de ser lido de novo, e isso pode demorar. Os pen drives incluídos continuam na busca.", parent=self)
         sim = caixa.addButton("Procurar só nesta pasta", QMessageBox.ButtonRole.AcceptRole)
         caixa.setDefaultButton(caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole))
         caixa.exec()

@@ -433,7 +433,7 @@ def test_ver_original_que_trava(janela_cheia):
     con = indice.abrir(janela_cheia._banco, leitura=True)
     r = indice.buscar(con, "outorgante")[1][0]
     con.close()
-    v = janela_cheia._janela_ver = JanelaVer(janela_cheia, r, "outorgante", _servir_que_trava, 1)
+    v = janela_cheia._janela_ver = JanelaVer(janela_cheia, r, "outorgante", servir=_servir_que_trava, tempo_limite=1)
     v.preparar.connect(lambda dados: janela_cheia._pedir_visao.emit(v, dados))
     v.finished.connect(lambda: janela_cheia._fechou_ver(v))
     v.open()

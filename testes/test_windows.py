@@ -96,6 +96,62 @@ def test_le_um_disco_com_duas_particoes(tmp_path):
         diskpart(f'select vdisk file="{disco}"', "detach vdisk")
 
 
+@pytest.mark.skipif(not os.environ.get("GITHUB_ACTIONS"), reason="cria um disco: só no GitHub Actions")
+def test_disco_externo_que_troca_de_letra(tmp_path, monkeypatch):
+    """Um disco virtual que se diz USB."""
+    from lara_search.nucleo import indice
+    from lara_search.nucleo.externos import Externos
+    from lara_search.nucleo.indexador import varrer
+    from lara_search.plataforma import discos, sinal_discos, windows
+
+    from .gerar_ficticios import word
+
+    disco = tmp_path / "externo.vhd"
+    normal = windows._barramento
+    monkeypatch.setattr(windows, "_barramento", lambda k, volume: 7 if normal(k, volume) == 15 else normal(k, volume))
+
+    def diskpart(*passos):
+        (tmp_path / "passos.txt").write_text("\n".join(passos))
+        r = subprocess.run(["diskpart", "/s", str(tmp_path / "passos.txt")], capture_output=True, text=True, errors="replace")
+        assert r.returncode == 0, r.stdout
+
+    def esperar(ext, raiz):
+        fim = time.time() + 20
+        while time.time() < fim and raiz not in [d["raiz"] for d in ext.ligados.values()]:
+            ext.atualizar()
+            time.sleep(0.3)
+        assert raiz in [d["raiz"] for d in ext.ligados.values()], ext.ligados
+
+    vazio = sinal_discos()
+    diskpart(f'create vdisk file="{disco}" maximum=120', "attach vdisk", "create partition primary", "format fs=exfat quick label=AZUL", "assign letter=T")
+    con = indice.abrir(tmp_path / "i.db")
+    try:
+        ext = Externos(con)
+        esperar(ext, "T:\\")
+        assert sinal_discos() != vazio and "T:\\" not in [d["raiz"] for d in discos()]
+        id_, d = next((i, d) for i, d in ext.ligados.items() if d["raiz"] == "T:\\")
+        assert d["nome"] == "AZUL" and not d["fat"]
+        os.mkdir("T:\\Contratos")
+        word("T:\\Contratos\\a.docx", ["Anacleto"])
+        ext.responder(id_, True, "Azul")
+        assert varrer(con, ext.raizes(), ext=ext)
+        antes = [tuple(r) for r in con.execute("SELECT id, caminho, modificado FROM arquivos")]
+        assert antes[0][1] == f"*{id_}\\Contratos\\a.docx"
+        con.execute("UPDATE arquivos SET pendente = 0, versao_leitor = 3")
+        diskpart(f'select vdisk file="{disco}"', "detach vdisk")
+        ext.atualizar()
+        assert ext.fora() == [f"*{id_}"] and ext.real(antes[0][1]) is None
+        diskpart(f'select vdisk file="{disco}"', "attach vdisk", "select partition 1", "remove all noerr", "assign letter=R")
+        esperar(ext, "R:\\")
+        assert ext.real(antes[0][1]) == "R:\\Contratos\\a.docx" and os.path.exists(ext.real(antes[0][1]))
+        assert varrer(con, ext.raizes(), ext=ext)
+        assert [tuple(r) for r in con.execute("SELECT id, caminho, modificado FROM arquivos")] == antes
+        assert indice.resumo(con)["pendentes"] == 0
+    finally:
+        con.close()
+        diskpart(f'select vdisk file="{disco}"', "detach vdisk noerr")
+
+
 def test_arquivo_so_na_nuvem_nao_e_aberto(tmp_path):
     from lara_search.nucleo.leitor import Leitor
 

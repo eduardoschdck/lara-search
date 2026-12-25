@@ -26,15 +26,15 @@ function Autoteste {
 uv run python -m testes.gerar_ficticios $docs
 if ($LASTEXITCODE) { throw 'Não criou os arquivos fictícios' }
 
-# Primeiro a 0.5.1, para conferir que atualizar não perde nem relê nada.
+# Primeiro a 0.6.0, para conferir que atualizar não perde nem relê nada.
 $antigo = "$env:RUNNER_TEMP\antigo.exe"
-Invoke-WebRequest 'https://github.com/eduardoschdck/lara-search/releases/download/v0.5.1/LaraSearch-0.5.1-Windows.exe' -OutFile $antigo
+Invoke-WebRequest 'https://github.com/eduardoschdck/lara-search/releases/download/v0.6.0/LaraSearch-0.6.0-Windows.exe' -OutFile $antigo
 Rodar $antigo '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $r = Autoteste
-Conferir ($r.versao -eq '0.5.1' -and $r.total -eq 27) 'a 0.5.1 montou o índice'
+Conferir ($r.versao -eq '0.6.0' -and $r.total -eq 27) 'a 0.6.0 montou o índice'
 Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $r = Autoteste
-Conferir ($r.versao -ne '0.5.1' -and $r.total_antes -eq 27 -and $r.lidos -eq 0) 'atualizar a partir da 0.5.1 preserva o índice e não relê nada'
+Conferir ($r.versao -ne '0.6.0' -and $r.total_antes -eq 27 -and $r.lidos -eq 0) 'atualizar a partir da 0.6.0 preserva o índice e não relê nada'
 Conferir (($r.buscas -join ',') -eq '8,7,6' -and $r.paginas_faltam -eq 0) 'o texto dos escaneados continua lá'
 Remove-Item $dados -Recurse -Force  # daqui em diante, como em um computador novo
 

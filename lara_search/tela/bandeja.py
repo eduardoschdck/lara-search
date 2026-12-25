@@ -42,12 +42,17 @@ class Bandeja(QObject):
             self._menu.addAction("Fechar de verdade", self._janela.fechar_de_verdade)
             self._icone.setContextMenu(self._menu)
             self._icone.activated.connect(self._clicou)
+            self._icone.messageClicked.connect(self._janela.mostrar_janela)
         self._icone.show()
         QApplication.setQuitOnLastWindowClosed(False)
 
     def _clicou(self, como):
         if como != QSystemTrayIcon.ActivationReason.Context:
             self._janela.mostrar_janela()
+
+    def avisar(self, texto: str):
+        """Com a janela escondida, um aviso do próprio Windows. Clicar nele abre a janela."""
+        self._icone.showMessage("Lara Search", texto, QSystemTrayIcon.MessageIcon.Information)
 
     def esconder_icone(self):
         if self._icone is not None:
@@ -66,6 +71,8 @@ class Bandeja(QObject):
 
     def perguntar(self):
         """Uma única vez. Depois, a opção fica no botão "Mais"."""
+        if not self._janela.isVisible():  # fechou logo depois de abrir
+            return
         if self._perguntando or not self.disponivel or self.ligada or preferencias.ler(self._pasta).get("perguntou_inicio"):
             return
         self._perguntando = True

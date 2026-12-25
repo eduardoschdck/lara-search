@@ -156,4 +156,4 @@ class Externos:
 
 def como_discos(estado: list[dict]) -> list[dict]:
     """Para a tela dizer onde está cada arquivo."""
-    return [{"id": e["id"], "raiz": raiz(e["id"]), "nome": e["nome"], "fora": e["raiz"] is None} for e in estado]
+    return [{"id": e["id"], "raiz": raiz(e["id"]), "nome": e["nome"], "fora": e["raiz"] is None, "incluir": e["incluir"]} for e in estado]
