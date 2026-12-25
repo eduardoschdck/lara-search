@@ -8,7 +8,7 @@ Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, C
 
 - O desenvolvedor tem pouca experiência com programação assistida. Explique em português simples, um passo por vez.
 - Uma etapa de cada vez. Ao fim de cada uma: rodar os testes, dizer como testar e esperar o ok.
-- Desenvolvimento no Mac, depois teste em um Windows. Manutenção por AnyDesk.
+- Desenvolvimento no Mac, depois teste em um Windows.
 - Dizer sempre o que não pôde ser testado no Mac.
 - E-mail está fora do escopo.
 
