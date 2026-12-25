@@ -1,6 +1,6 @@
 # Lara Search
 
-Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. O usuário final é o pai do desenvolvedor: idoso, não técnico, sem dificuldade de visão, audição ou mouse.
+Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. Feito para quem não é técnico.
 
 **Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.5.0 lê todos os discos internos, mostra o progresso, onde está lendo e onde está cada arquivo, avisa quando termina, busca também só pelo nome do arquivo e ordena por nome. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
 
@@ -19,7 +19,7 @@ Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, C
 3. O índice fica na pasta do usuário do Windows (`%LOCALAPPDATA%\Lara Search`), com permissão só para ele.
 4. Registros de erro nunca contêm conteúdo, CPF, CNPJ, matrícula, termos buscados nem o texto bruto de exceções (que pode citar conteúdo). Gravar tipo do erro e código do motivo. Nomes de arquivo podem conter dados pessoais: aparecem na tela de diagnóstico, mas não nos registros exportados.
 5. Testes só com dados fictícios. Nenhum arquivo real entra no repositório.
-6. Repositório privado.
+6. O repositório é público desde 2026-12-25, com licença GPL-3.0. Conferir se não há dado pessoal antes de cada envio.
 7. Nenhum terminal ou erro técnico visível para o usuário final.
 
 ## Comandos
@@ -40,6 +40,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - No Mac, o mesmo `lara.spec` cria `dist/Lara Search.app`, só para o desenvolvedor testar. Instalar: copiar para `/Applications`.
 - `LaraSearch --autoteste PASTA RESULTADO.json TERMO...` confere o programa empacotado sem abrir janela e grava só contagens.
 - O instalador não tem assinatura digital: o SmartScreen avisa, e o Controle Inteligente de Aplicativos do Windows 11, se estiver ligado, pode bloquear sem opção de continuar.
+- Downloads públicos: aba Releases, com `LaraSearch-VERSÃO-Windows.exe` (do GitHub Actions) e `LaraSearch-VERSÃO-Mac.zip` (chip Apple, macOS 26). Atualizar o README quando os requisitos mudarem.
 - As cores da tela vêm da paleta do ícone e ficam todas em `lara_search/tela/estilo.py`.
 - O ícone é desenho do desenvolvedor: `empacotar/lara-search-icone.webp`. `empacotar/criar_icone.py` gera o `.ico` e o `.png` a partir dele.
 - Ao desinstalar, pergunta se apaga o índice. O padrão é não.
