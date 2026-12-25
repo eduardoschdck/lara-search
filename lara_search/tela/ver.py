@@ -66,7 +66,7 @@ class JanelaVer(QDialog):
         self.folha.setWidget(self.imagem)
         self.texto_escaneado = QTextEdit(readOnly=True)
         self.texto_escaneado.setMaximumHeight(170)
-        self.rotulo_escaneado = rotulo("Texto reconhecido nesta página (pode ter falhas):", "detalhe")
+        self.rotulo_escaneado = rotulo(f"Texto reconhecido nesta {'foto' if self.r.tipo == 'foto' else 'página'} (pode ter falhas):", "detalhe")
         pagina = QWidget()
         p = QVBoxLayout(pagina)
         p.setContentsMargins(0, 0, 0, 0)
@@ -120,7 +120,7 @@ class JanelaVer(QDialog):
             self.aviso.hide()
         elif self._caminho is None:
             self._sem_original(self._conecte)
-        elif self.r.tipo == "pdf":
+        elif self.r.tipo in ("pdf", "foto"):
             if fonte is None:
                 self._pedir_pagina(1)
         else:
@@ -140,8 +140,8 @@ class JanelaVer(QDialog):
         self.contador.setText(f"{textos.numero(self.n + 1)} de {textos.numero(total)}")
         self.anterior.setEnabled(self.n > 0)
         self.proximo.setEnabled(self.n < total - 1)
-        self.onde.setText(self.fonte.descrever(atual) if total else "A busca não aparece no texto. Este é o começo do documento.")
-        if self.r.tipo == "pdf" and self._leitor_serve:
+        self.onde.setText(self.fonte.descrever(atual) or textos.tipo(self.r) if total else "A busca não aparece no texto. Este é o começo do documento.")
+        if self.r.tipo in ("pdf", "foto") and self._leitor_serve:
             self._pedir_pagina(self.fonte.lugar(atual)[0] if self.fonte.lugar(atual) else 1)
         elif self.r.tipo == "excel" and self.fonte.mapa.unidade == "celula" and (t := self.fonte.tabela(atual)):
             self._mostrar_tabela(t)
@@ -259,7 +259,7 @@ class JanelaVer(QDialog):
         except OSError:
             mudou = False
         if mudou:
-            self._avisar("Este arquivo mudou depois da última leitura. A página pode não ser a mesma.")
+            self._avisar("Este arquivo mudou depois da última leitura. A imagem pode não ser a mesma.")
 
     def _sem_original(self, motivo):
         porque = self._conecte if self._caminho is None else textos.motivo_original(motivo)
@@ -268,7 +268,7 @@ class JanelaVer(QDialog):
             self.meio.setCurrentWidget(self.espera)
             return
         self._avisar(f"Este é o texto guardado na última leitura, e pode estar desatualizado. {porque}")
-        if self.r.tipo == "pdf":
+        if self.r.tipo in ("pdf", "foto"):
             self._leitor_serve = False
             self._mostrar()
 
@@ -298,7 +298,7 @@ class JanelaVer(QDialog):
         mapa.setDevicePixelRatio(escala)
         self.imagem.setPixmap(mapa)
         self.imagem.resize(mapa.deviceIndependentSize().toSize())
-        self.imagem.setAccessibleName(f"Imagem da página {numero}")
+        self.imagem.setAccessibleName("Foto" if self.r.tipo == "foto" else f"Imagem da página {numero}")
         # Nos escaneados não se sabe em que ponto da imagem está a palavra: o texto vai embaixo.
         so_no_texto = atual is not None and foco is None
         self.rotulo_escaneado.setVisible(so_no_texto)

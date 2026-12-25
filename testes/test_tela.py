@@ -219,7 +219,7 @@ def test_vencimentos_na_tela(janela_cheia):
 def test_progresso_dos_escaneados():
     a = {"fase": "lendo", "total": 10, "pendentes": 0, "paginas": 200, "paginas_faltam": 150, "onde": ""}
     assert textos.trabalhando(a) and textos.porcentagem(a) == 25
-    assert textos.progresso(a).startswith("Lendo os documentos escaneados: página 50 de 200 (25%)")
+    assert textos.progresso(a).startswith("Lendo os documentos escaneados e as fotos: 50 de 200 (25%)")
 
 
 @pytest.mark.parametrize("motivo", ["em_uso", "sumiu", "nuvem"])

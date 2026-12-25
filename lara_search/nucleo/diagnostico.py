@@ -15,7 +15,7 @@ from .. import VERSAO
 from . import indice
 from .documento import VERSAO_LEITOR
 
-_TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas", "slides": "Apresentações", "texto": "Texto simples"}
+_TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas", "slides": "Apresentações", "texto": "Texto simples", "foto": "Fotos de documentos"}
 _MOTIVOS = {
     "senha": "Protegido por senha", "corrompido": "Danificado ou em formato desconhecido", "vazio": "Vazio",
     "em_uso": "Em uso ou sem permissão", "sumiu": "Fora do lugar na hora da leitura", "nuvem": "Só na nuvem", "grande": "Grande demais",
@@ -55,10 +55,11 @@ def _erros(pasta: Path) -> list[str]:
 
 def montar(con, pasta: Path) -> str:
     r = indice.resumo(con)
-    tipos = dict(map(tuple, con.execute("SELECT tipo, count(*) FROM arquivos GROUP BY tipo")))
+    tipos = dict(map(tuple, con.execute("SELECT tipo, count(*) FROM arquivos WHERE estado <> 'foto' GROUP BY tipo")))
     motivos = con.execute(
-        "SELECT motivo, count(*) n FROM arquivos WHERE motivo IS NOT NULL AND NOT pendente GROUP BY motivo ORDER BY n DESC").fetchall()
-    paginas = con.execute("SELECT count(*), coalesce(sum(texto IS NULL), 0) FROM ocr").fetchone()
+        "SELECT motivo, count(*) n FROM arquivos WHERE motivo IS NOT NULL AND estado <> 'foto' AND NOT pendente GROUP BY motivo ORDER BY n DESC").fetchall()
+    conta = "SELECT count(*), coalesce(sum(o.texto IS NULL), 0) FROM ocr o JOIN arquivos a ON a.id = o.id WHERE a.tipo"
+    paginas, fotos = con.execute(f"{conta} <> 'foto'").fetchone(), con.execute(f"{conta} = 'foto'").fetchone()
     tempos = indice.ler_config(con, "tempos") or {}
     tamanho = sum(os.path.getsize(p) for n in ("indice.db", "indice.db-wal") if (p := pasta / n).exists())
     linhas = [
@@ -74,6 +75,7 @@ def montar(con, pasta: Path) -> str:
         *(f"  {_TIPOS.get(t, 'Outros')}: {n}" for t, n in sorted(tipos.items())),
         f"Ainda por ler: {r['pendentes']}",
         f"Páginas escaneadas: {paginas[0]} (faltam {paginas[1]})",
+        f"Fotos conferidas: {fotos[0] - fotos[1]} (faltam {fotos[1]})",
         f"Tamanho do índice: {_tamanho(tamanho)}",
         f"Procura em: {'só uma pasta' if indice.ler_config(con, 'lugar') else 'computador inteiro'}",
         f"Discos internos: {len(indice.ler_config(con, 'discos', []))}",

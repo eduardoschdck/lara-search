@@ -26,11 +26,22 @@ def _motor():
     return _api
 
 
+def ler_imagem(dados: bytes, largura: int, altura: int, canais: int, passo: int, pontos: int) -> tuple[str, list, int]:
+    """O texto, as palavras com a confiança de cada uma e a confiança geral (de 0 a 100)."""
+    api = _motor()
+    api.SetImageBytes(dados, largura, altura, canais, passo)
+    api.SetSourceResolution(pontos)
+    texto = api.GetUTF8Text()
+    palavras = list(zip(texto.split(), api.AllWordConfidences()))
+    confianca = api.MeanTextConf()
+    api.Clear()
+    return texto, palavras, confianca
+
+
 def ler_pagina(caminho: str, numero: int) -> str:
     """"numero" começa em 1."""
     import pypdfium2 as pdfium
 
-    api = _motor()
     pdf = pdfium.PdfDocument(caminho)
     try:
         pagina = pdf[numero - 1]
@@ -40,11 +51,7 @@ def ler_pagina(caminho: str, numero: int) -> str:
         for giro in (0, 90, 270, 180):
             imagem = pagina.render(scale=escala, grayscale=True, rotation=giro)
             dados = bytes(imagem.buffer)
-            api.SetImageBytes(dados, imagem.width, imagem.height, imagem.n_channels, imagem.stride)
-            api.SetSourceResolution(round(escala * 72))
-            texto = api.GetUTF8Text()
-            confianca = api.MeanTextConf()
-            api.Clear()
+            texto, _, confianca = ler_imagem(dados, imagem.width, imagem.height, imagem.n_channels, imagem.stride, round(escala * 72))
             if confianca > nota + 15:  # na dúvida, fica como a folha está
                 melhor, nota = texto, confianca
             # Página em branco não tem o que girar.

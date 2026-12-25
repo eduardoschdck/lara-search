@@ -21,6 +21,7 @@ def _esta_na_nuvem(caminho) -> bool:
 
 def _servir(canal):
     from ..plataforma import baixa_prioridade
+    from . import fotos
     from .leitores import ler
     from .ocr import ler_pagina
 
@@ -38,6 +39,8 @@ def _servir(canal):
             # Conferido antes de abrir, porque abrir já faria o download.
             if _esta_na_nuvem(caminho):
                 resposta = ("erro", "nuvem")
+            elif modo == "ocr" and caminho.lower().endswith(fotos.EXTENSOES):
+                resposta = ("ok", fotos.reconhecer(caminho))
             elif modo == "ocr":
                 resposta = ("ok", ler_pagina(caminho, extra))
             else:

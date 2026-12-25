@@ -22,6 +22,7 @@ TIPOS = {
     ".pptx": "slides", ".pptm": "slides", ".ppsx": "slides", ".ppt": "slides", ".pps": "slides", ".odp": "slides",
     ".odt": "word", ".ods": "excel",
     ".txt": "texto",
+    ".jpg": "foto", ".jpeg": "foto", ".png": "foto",
 }
 
 _ESQUEMA = """
@@ -38,7 +39,7 @@ CREATE TABLE arquivos (
     criado_aprox INTEGER NOT NULL DEFAULT 1,
     criado_sistema REAL NOT NULL,
     pendente INTEGER NOT NULL DEFAULT 1,
-    estado TEXT NOT NULL DEFAULT 'novo',   -- novo, ok, erro, ocr
+    estado TEXT NOT NULL DEFAULT 'novo',   -- novo, ok, erro, ocr, foto (fora da busca)
     motivo TEXT,
     paginas_ocr TEXT,
     versao_leitor INTEGER NOT NULL DEFAULT 0,
@@ -189,6 +190,35 @@ def paginas_lidas(con, id_) -> dict[int, str]:
     return dict(map(tuple, con.execute("SELECT pagina, texto FROM ocr WHERE id = ? AND texto <> ''", (id_,))))
 
 
+def foto_na_fila(con, id_, mudou=True):
+    """Só entra na busca depois de lida, e se for de um documento. Até lá, ninguém a vê."""
+    lida = None if mudou else con.execute("SELECT texto FROM ocr WHERE id = ? AND texto IS NOT NULL", (id_,)).fetchone()
+    if lida is None:
+        con.execute("INSERT OR REPLACE INTO ocr VALUES (?, 1, NULL)", (id_,))
+    con.execute(
+        """UPDATE arquivos SET pendente = ?, versao_leitor = ?, motivo = NULL,
+           estado = CASE WHEN estado = 'ok' THEN 'ok' ELSE 'foto' END WHERE id = ?""",
+        (bool(lida and lida[0]), VERSAO_LEITOR, id_),
+    )
+
+
+def adiar_foto(con, id_, motivo: str):
+    """Não deu para ler agora (em uso, na nuvem). Sai da fila, sem aparecer como arquivo não lido."""
+    con.execute("DELETE FROM ocr WHERE id = ? AND texto IS NULL", (id_,))
+    con.execute("UPDATE arquivos SET pendente = 0, motivo = ? WHERE id = ?", (motivo, id_))
+
+
+def gravar_foto(con, id_, texto: str):
+    con.execute("UPDATE ocr SET texto = ? WHERE id = ?", (texto, id_))
+    if texto:
+        con.execute("UPDATE arquivos SET pendente = 1 WHERE id = ?", (id_,))
+        return
+    con.execute("DELETE FROM busca WHERE rowid = ?", (id_,))
+    for tabela in ("conteudo", "vencimentos"):
+        con.execute(f"DELETE FROM {tabela} WHERE id = ?", (id_,))
+    con.execute("UPDATE arquivos SET pendente = 0, estado = 'foto', motivo = NULL WHERE id = ?", (id_,))
+
+
 def gravar_pagina(con, id_, pagina: int, texto: str):
     """Quando a última página fica pronta, o arquivo volta para a fila e junta tudo."""
     con.execute("UPDATE ocr SET texto = ? WHERE id = ? AND pagina = ?", (texto, id_, pagina))
@@ -203,7 +233,7 @@ def resumo(con, fora=()) -> dict:
         f"""SELECT count(*) FROM ocr WHERE texto IS NULL
             {f'AND id NOT IN (SELECT id FROM arquivos WHERE {dentro})' if fora else ''}""", args).fetchone()[0]
     r = con.execute(
-        f"""SELECT count(*) total, coalesce(sum(pendente AND NOT ({dentro})), 0) pendentes,
+        f"""SELECT coalesce(sum(estado <> 'foto' OR pendente), 0) total, coalesce(sum(pendente AND NOT ({dentro})), 0) pendentes,
            coalesce(sum(estado = 'erro' AND NOT pendente), 0) erros,
            coalesce(sum(estado = 'ocr' AND NOT pendente), 0) escaneados FROM arquivos""", args
     ).fetchone()

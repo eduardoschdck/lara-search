@@ -239,6 +239,23 @@ def odf(caminho, tipo, corpo, estilos="", criado="2021-02-03T10:00:00.123456789"
                    f'<manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}">{cifra}</manifest:file-entry></manifest:manifest>')
 
 
+def foto(caminho, linhas, fundo="#6b7f5a", tamanho=(1600, 1200), exif=0, letra=44):
+    """Uma folha clara sobre a mesa. Sem linhas, só a mesa. "exif" 6 é o celular segurado em pé."""
+    img = Image.effect_noise(tamanho, 40).convert("RGB")
+    img = Image.blend(img, Image.new("RGB", tamanho, fundo), 0.7)
+    if linhas:
+        folha = Image.new("RGB", (1300, 900), "#f3f0e6")
+        ImageDraw.Draw(folha).text((70, 70), "\n".join(linhas), fill="#222", font_size=letra, spacing=24)
+        img.paste(folha, (150, 150))
+    opcoes = {}
+    if exif == 6:
+        img = img.rotate(90, expand=True)
+        dados = Image.Exif()
+        dados[0x0112] = 6
+        opcoes["exif"] = dados
+    img.save(caminho, **opcoes)
+
+
 def gerar_novos(raiz: Path):
     """Formatos que entraram na 0.8.0. Separados para conferir a atualização a partir de versões antigas."""
     p = raiz / "Formatos novos"
@@ -257,6 +274,10 @@ def gerar_novos(raiz: Path):
     odf(p / "Slides livres.odp", "presentation", "".join(
         f"<draw:page><draw:frame><draw:text-box><text:p>{t}</text:p></draw:text-box></draw:frame></draw:page>" for t in ("Capa", "Doadora Filomena")))
     (p / "Anotações.txt").write_bytes("Ligar para Conceição Anotada\r\ntel. (11) 5555-0199".encode("cp1252"))
+    foto(p / "IMG_0001.jpg", ["REPÚBLICA FEDERATIVA DO BRASIL", "REGISTRO GERAL", "NOME", "Marilda Prado Retratada", f"CPF {CPF}"])
+    foto(p / "IMG_0002.jpg", ["RECIBO", "Recebi de Gumercindo Fotografado", "a quantia de R$ 350,00", "referente ao frete."], exif=6)
+    foto(p / "IMG_0003.png", ["CONTRATO DE CESSÃO", "Cedente: Waldomiro Fictício Imagem", "Imóvel de matrícula 33.222"])
+    foto(p / "Família na praia.jpg", [])
 
 
 if __name__ == "__main__":

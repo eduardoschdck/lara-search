@@ -61,7 +61,8 @@ def _listar(raizes: list[str], falhas: list[str], ignoradas, entrar):
                         continue
                     if item.is_dir(follow_symlinks=False):
                         if not (
-                            item.is_junction()
+                            item.name.lower().endswith(".photoslibrary")  # biblioteca do programa Fotos, no Mac
+                            or                             item.is_junction()
                             or item.name.lower() in nomes
                             or os.path.normcase(item.path) in caminhos
                         ):
@@ -122,7 +123,10 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (caminho, item.name, os.path.dirname(caminho), tipo, st.st_size, st.st_mtime, criado, criado),
             )
-            indice.gravar_nome(con, novo.lastrowid, item.name)
+            if tipo == "foto":
+                indice.foto_na_fila(con, novo.lastrowid)
+            else:
+                indice.gravar_nome(con, novo.lastrowid, item.name)
             continue
         id_, tamanho, modificado, versao, motivo, pendente = antigo
         mudou = tamanho != st.st_size or not mesma_data(modificado, st.st_mtime, bool(ext and ext.fat(caminho)))
@@ -131,7 +135,7 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
         # Quem está só na nuvem não é relido à toa: perderia o texto que já foi guardado.
         reler = not so_na_nuvem(st) and (versao != VERSAO_LEITOR or (repetir and motivo in indice.TEMPORARIOS))
         if mudou or (not pendente and reler):
-            _por_na_fila(con, id_, st, mudou)
+            _por_na_fila(con, id_, st, mudou, tipo)
     # Se um pen drive saiu no meio, pastas inteiras podem ter parecido vazias: começa de novo depois.
     if parou or (ext and ext.atualizar()):
         con.commit()
@@ -149,7 +153,13 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
     return True
 
 
-def _por_na_fila(con, id_, st, mudou: bool):
+def _por_na_fila(con, id_, st, mudou: bool, tipo: str):
+    if tipo == "foto":
+        con.execute(
+            "UPDATE arquivos SET tamanho = ?, modificado = ?, criado_sistema = ? WHERE id = ?",
+            (st.st_size, st.st_mtime, getattr(st, "st_birthtime", st.st_mtime), id_))
+        indice.foto_na_fila(con, id_, mudou)
+        return
     if mudou:
         # As páginas podem ser outras. O texto já guardado continua valendo até a próxima leitura.
         con.execute("DELETE FROM ocr WHERE id = ?", (id_,))
@@ -162,11 +172,11 @@ def _por_na_fila(con, id_, st, mudou: bool):
 def repetir_temporarios(con, ext=None) -> int:
     """Põe de volta na fila o que estava em uso, fora do lugar ou na nuvem. Devolve quantos."""
     linhas = con.execute(
-        f"""SELECT id, caminho, tamanho, modificado FROM arquivos
+        f"""SELECT id, caminho, tamanho, modificado, tipo FROM arquivos
             WHERE NOT pendente AND motivo IN ({','.join('?' * len(indice.TEMPORARIOS))})""", indice.TEMPORARIOS
     ).fetchall()
     n = 0
-    for id_, caminho, tamanho, modificado in linhas:
+    for id_, caminho, tamanho, modificado, tipo in linhas:
         if ext and (caminho := ext.real(caminho)) is None:
             continue
         try:
@@ -174,7 +184,7 @@ def repetir_temporarios(con, ext=None) -> int:
         except OSError:
             continue
         if not so_na_nuvem(st):
-            _por_na_fila(con, id_, st, (tamanho, modificado) != (st.st_size, st.st_mtime))
+            _por_na_fila(con, id_, st, (tamanho, modificado) != (st.st_size, st.st_mtime), tipo)
             n += 1
     con.commit()
     return n
@@ -183,7 +193,7 @@ def repetir_temporarios(con, ext=None) -> int:
 def _proximas(con, em_curso: set, pulados: set, fora=()) -> list[tuple]:
     """Tarefas (modo, id, página), dos arquivos mais recentes para os mais antigos.
 
-    As páginas escaneadas só entram quando não falta mais nenhum arquivo.
+    As páginas escaneadas só entram quando não falta mais nenhum arquivo, e as fotos ficam por último.
     """
     lidos = {t[1] for t in em_curso if t[0] == "ler"}
     cond, args = indice.dentro_de(fora)  # pen drives desligados esperam
@@ -195,7 +205,7 @@ def _proximas(con, em_curso: set, pulados: set, fora=()) -> list[tuple]:
         return [("ler", r[0], 0) for r in linhas if r[0] not in lidos]
     linhas = con.execute(
         f"""SELECT o.id, o.pagina FROM ocr o JOIN arquivos a ON a.id = o.id WHERE o.texto IS NULL AND NOT ({cond})
-            ORDER BY a.modificado DESC, o.id, o.pagina""", args
+            ORDER BY a.tipo = 'foto', a.modificado DESC, o.id, o.pagina""", args
     )
     tarefas = (("ocr", id_, pagina) for id_, pagina in linhas if id_ not in pulados)
     return list(islice((t for t in tarefas if t not in em_curso), 40))
@@ -235,7 +245,7 @@ def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None,
             resposta = l.receber()
             if resposta is None:
                 continue
-            r = con.execute("SELECT nome, caminho FROM arquivos WHERE id = ?", (id_,)).fetchone()
+            r = con.execute("SELECT nome, caminho, tipo FROM arquivos WHERE id = ?", (id_,)).fetchone()
             if r is None:
                 continue  # saiu do índice enquanto era lido
             leu, dados = resposta[0] == "ok", resposta[1]
@@ -244,7 +254,12 @@ def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None,
                 continue
             if not leu:
                 registro.anotar("nao_lido", f"arquivo={id_} motivo={dados}" + (f" pagina={pagina}" if pagina else ""))
-            if modo == "ocr":
+            if r["tipo"] == "foto" and not (leu and modo == "ler"):
+                if dados in indice.TEMPORARIOS and not leu:
+                    indice.adiar_foto(con, id_, dados)
+                else:
+                    indice.gravar_foto(con, id_, dados if leu else "")
+            elif modo == "ocr":
                 if leu or dados not in indice.TEMPORARIOS:
                     indice.gravar_pagina(con, id_, pagina, dados if leu else "")
                 else:
@@ -314,13 +329,20 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
     def ler_tudo(aviso):
         while len(leitores) < LEITORES:
             leitores.append(Leitor())
-        processar(con, leitores, ha_ordem, aviso, energia, ext)
+        processar(con, leitores, ha_ordem_ou_hora, aviso, energia, ext)
+
+    def ha_ordem_ou_hora():
+        # Muitas fotos podem levar horas. Os arquivos novos não esperam por elas.
+        if not ha_ordem() and completo and time.monotonic() - conferiu >= max(CONFERIR_MIN, intervalo(duracao, energia())):
+            ordens.append(("conferir",))
+        return bool(ordens)
 
     def nada(onde):
         pass
 
     ordens.append(("lugar", so_pasta) if so_pasta else ("atualizar",))
-    pronto, duracao = False, 0.0
+    pronto, duracao, conferiu = False, 0.0, time.monotonic()
+    andando = False  # a tela está mostrando uma leitura que ainda não terminou
     completo = False  # já percorreu tudo ao menos uma vez
     ext.vigiar()
     ext.novidade = False
@@ -393,11 +415,13 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
             tempos = {}
             if not so_externos:
                 completo = True
-                duracao = time.monotonic() - inicio
+                conferiu = time.monotonic()
+                duracao = conferiu - inicio
                 tempos = {"conferencia": duracao}
             lidos = indice.resumo(con, ext.fora())["pendentes"]
-            quieto = sozinho and lidos <= POUCAS
+            quieto = sozinho and lidos <= POUCAS and not andando
             if not quieto:
+                andando = True
                 avisar("lendo")
             inicio = time.monotonic()
             ler_tudo(nada if quieto else lambda onde: avisar("lendo", onde))
@@ -406,7 +430,7 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
             indice.gravar_config(con, "tempos", (indice.ler_config(con, "tempos") or {}) | tempos)
             if not ordens:
                 avisar("pronto")
-                pronto = True
+                pronto, andando = True, False
     finally:
         for l in leitores:
             l.encerrar()

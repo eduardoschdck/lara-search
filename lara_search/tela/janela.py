@@ -225,7 +225,7 @@ class Janela(QMainWindow):
             d.setAccessibleName(nome)
         self.ate_rotulo = QLabel("até")
         self.tipo = self._combo(
-            [("Todos os tipos", None), ("Word", "word"), ("Excel", "excel"), ("PDF", "pdf"), ("PowerPoint", "slides"), ("Texto simples", "texto"), ("Mapas", "mapa")], "Tipo de arquivo")
+            [("Todos os tipos", None), ("Word", "word"), ("Excel", "excel"), ("PDF", "pdf"), ("PowerPoint", "slides"), ("Texto simples", "texto"), ("Mapas", "mapa"), ("Fotos", "foto")], "Tipo de arquivo")
         self.limpar = QPushButton("Limpar filtros")
         for w in (self.campo_data, self.quando, self.ano, self.de, self.ate_rotulo, self.ate, self.tipo, self.limpar):
             filtros.addWidget(w)

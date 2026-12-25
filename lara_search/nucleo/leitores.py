@@ -13,6 +13,7 @@ import pypdfium2 as pdfium
 import python_calamine as calamine
 from defusedxml.ElementTree import iterparse, fromstring
 
+from . import fotos
 from .apresentacoes import conferir_senha, criado_odf, eh_odf, ler_odf, ler_ppt, ler_pptx
 from .documento import Documento, ErroLeitura
 from .mapas import ler_mapa
@@ -33,6 +34,8 @@ def ler(caminho: str, escaneadas: dict[int, str] | None = None) -> Documento:
     "escaneadas" é o texto das páginas que o OCR já leu.
     """
     ext = Path(caminho).suffix.lower()
+    if ext in fotos.EXTENSOES:  # o texto já foi reconhecido; não precisa abrir a foto de novo
+        return fotos.ler((escaneadas or {}).get(1, ""))
     try:
         with open(caminho, "rb") as f:
             inicio = f.read(1024)

@@ -457,3 +457,47 @@ def test_confere_sozinho(tmp_path, monkeypatch, poucas, com_barra):
     assert vistos[-1] == ("pronto", 2)
     assert "procurando" not in {f for f, _ in vistos}
     assert ("lendo" in {f for f, _ in vistos}) == com_barra
+
+
+def test_muitas_fotos_nao_atrasam_um_arquivo_novo(tmp_path, monkeypatch):
+    """A leitura das fotos para um pouco, confere os discos e continua, sem recomeçar nem dizer "pronto" antes da hora."""
+    from types import SimpleNamespace
+
+    from lara_search.nucleo import indexador
+
+    from .gerar_ficticios import foto
+
+    docs, dados = tmp_path / "docs", tmp_path / "dados"
+    docs.mkdir()
+    dados.mkdir()
+    foto(docs / "0.jpg", [], tamanho=(640, 480))
+    for i in range(1, 14):
+        (docs / f"{i}.jpg").write_bytes((docs / "0.jpg").read_bytes())
+    for nome, valor in (("CONFERIR_MIN", 0.5), ("INTERVALO", 0.1), ("LEITORES", 1), ("intervalo", lambda d, b: 0.5)):
+        monkeypatch.setattr(indexador, nome, valor)
+    monkeypatch.setattr("lara_search.plataforma.baixa_prioridade", lambda: None)
+    monkeypatch.setattr(indexador.mp, "parent_process", lambda: SimpleNamespace(is_alive=lambda: True))
+    vistos = []
+
+    class Canal:
+        saiu = False
+        fim = time.time() + 40
+
+        def send(self, a):
+            if a["fase"] == "lendo" and a["paginas_faltam"] and not (docs / "novo.docx").exists():
+                word(docs / "novo.docx", ["Bernardino"])
+            vistos.append((a["fase"], a["total"] - a["pendentes"], a["paginas_faltam"]))
+
+        def poll(self, tempo=0):
+            return not self.saiu and ("pronto" in {v[0] for v in vistos} or time.time() > self.fim)
+
+        def recv(self):
+            self.saiu = True
+            return ("sair",)
+
+    indexador._rodar(str(dados), Canal(), str(docs))
+    registro._arquivo = None
+    assert vistos[-1] == ("pronto", 1, 0)
+    assert any(lidos == 1 and faltam > 0 for _, lidos, faltam in vistos)
+    faltas = [f for _, _, f in vistos if f]
+    assert faltas == sorted(faltas, reverse=True)

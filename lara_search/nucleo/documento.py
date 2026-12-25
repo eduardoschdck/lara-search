@@ -26,7 +26,7 @@ class Documento:
     """Texto com a posição de cada pedaço (página, ou aba/linha/coluna)."""
 
     criado: float | None = None
-    unidade: str = ""  # "", "pagina", "slide", "celula" ou "item"
+    unidade: str = ""  # "", "pagina", "slide", "foto", "celula" ou "item"
     abas: list = field(default_factory=list)  # nomes das abas ou, nos mapas, [nome, pasta, latitude, longitude]
     paginas_sem_texto: list[int] = field(default_factory=list)
     extras: set[str] = field(default_factory=set)
@@ -128,7 +128,7 @@ class Mapa:
 
     def descrever(self, posicao: int) -> str:
         """'Página 3', 'Aba "2023", célula B14' ou 'Item "Sítio", pasta Clientes'."""
-        if not (o := self.onde(posicao)):
+        if self.unidade == "foto" or not (o := self.onde(posicao)):
             return ""
         a, b, c = o
         if self.unidade == "pagina":

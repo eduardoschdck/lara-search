@@ -214,6 +214,7 @@ def desenhar_pagina(caminho: str, numero: int, digitado: str, largura: int) -> d
 
 def servir(canal):
     """Lê o original quando a pessoa pede para ver. Se travar, a tela encerra este processo."""
+    from . import fotos
     from .leitor import _esta_na_nuvem
     from .leitores import ler
 
@@ -227,6 +228,8 @@ def servir(canal):
                 resposta = ("erro", "sumiu")
             elif _esta_na_nuvem(caminho):  # abrir forçaria o download
                 resposta = ("erro", "nuvem")
+            elif modo == "pagina" and caminho.lower().endswith(fotos.EXTENSOES):
+                resposta = ("ok", fotos.desenhar(caminho, extra[2]))
             elif modo == "pagina":
                 resposta = ("ok", desenhar_pagina(caminho, *extra))
             else:

@@ -29,7 +29,7 @@ def motivo_original(motivo: str) -> str:
     return _SEM_ORIGINAL.get(motivo, "O arquivo não pôde ser lido agora.")
 
 
-TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas", "slides": "PowerPoint", "texto": "Texto simples"}
+TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas", "slides": "PowerPoint", "texto": "Texto simples", "foto": "Foto"}
 _LIBREOFFICE = {".odt": "Texto do LibreOffice", ".ods": "Planilha do LibreOffice", ".odp": "Apresentação do LibreOffice"}
 
 
@@ -156,7 +156,7 @@ def trabalhando(a: dict) -> bool:
 
 
 def so_escaneados(a: dict) -> bool:
-    """Todos os arquivos já foram lidos e só faltam páginas de escaneados."""
+    """Todos os arquivos já foram lidos e só faltam os escaneados e as fotos."""
     return a["fase"] == "lendo" and not a["pendentes"] and a["paginas_faltam"] > 0
 
 
@@ -175,7 +175,7 @@ def progresso(a: dict) -> str:
         return "Ainda procurando arquivos…" + (f" {numero(faltam)} para ler até agora." if faltam else "")
     if so_escaneados(a):
         prontas = numero(a["paginas"] - a["paginas_faltam"])
-        return f"Lendo os documentos escaneados: página {prontas} de {numero(a['paginas'])} ({porcentagem(a)}%). O resto já está pronto."
+        return f"Lendo os documentos escaneados e as fotos: {prontas} de {numero(a['paginas'])} ({porcentagem(a)}%). O resto já está pronto."
     return f"Ainda lendo os arquivos: {numero(total - faltam)} de {numero(total)} ({porcentagem(a)}%)"
 
 
