@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. Feito para quem não é técnico.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: o programa lê todos os discos internos, mostra o progresso e onde está cada arquivo. A versão 0.6.0 acrescentou atualização automática, início com o Windows, "Ver", "Você quis dizer", "Copiar arquivo" e "Preciso de ajuda"; falta o teste do desenvolvedor antes de publicar. Falta da etapa 3: pen drives.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: o programa lê todos os discos internos, mostra o progresso e onde está cada arquivo. A versão 0.6.0 acrescentou atualização automática, início com o Windows, "Ver", "Você quis dizer", "Copiar arquivo" e "Preciso de ajuda". Publicada em 2026-12-25; falta o teste em um Windows 11. Falta da etapa 3: pen drives.
 
 ## Como trabalhar neste projeto
 

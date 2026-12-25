@@ -59,6 +59,10 @@ Já existem bons buscadores de conteúdo, como o [AnyTXT Searcher](https://anytx
 | **CPF, CNPJ e matrícula** | `123.456.789-09` e `12345678909` dão o mesmo resultado. Recupera zeros que o Excel apagou e aceita CNPJ com letras. |
 | **Telefones** | `(48) 99999-1234`, `48999991234` e `99999-1234` se encontram, com ou sem DDD. |
 | **Documentos escaneados** | Reconhece o texto de PDFs em imagem, em português e sem internet. |
+| **Ver antes de abrir** | Mostra a página do PDF, o texto do Word ou as linhas da planilha, com o que você buscou marcado. |
+| **Você quis dizer** | Sugere grafias parecidas que existem nos seus documentos, como "Souza" para "Sousa". |
+| **Copiar arquivo** | Copia o documento para você colar em uma pasta, no e-mail ou em uma conversa. |
+| **Atualização automática** | Com o programa aberto, confere os discos de tempos em tempos e lê o que mudou. No Windows, pode abrir sozinho com o computador. |
 | **Ficha** | Reúne os documentos de um CPF, um CNPJ ou uma matrícula, com nomes próximos e vencimentos. |
 | **Vencimentos** | Lista datas de vencimento encontradas em contratos, certidões e planilhas. |
 | **Mapas** | Lê arquivos do Google Earth e abre o lugar no mapa. |
@@ -67,7 +71,9 @@ Já existem bons buscadores de conteúdo, como o [AnyTXT Searcher](https://anytx
 **Arquivos lidos:** Word (`.docx`, `.docm`, `.doc`), Excel (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`), PDF e Google Earth (`.kml`, `.kmz`).
 
 <details>
-<summary><b>Ver a ficha e os vencimentos</b></summary>
+<summary><b>Ver mais telas</b></summary>
+
+![Página de um PDF fictício vista sem abrir o arquivo](docs/imagens/ver.png)
 
 ![Ficha de um CPF fictício](docs/imagens/ficha.png)
 
@@ -94,7 +100,7 @@ O ícone fica na Área de Trabalho e no menu Iniciar.
 > [!WARNING]
 > Se o **Controle Inteligente de Aplicativos** do Windows 11 bloquear o instalador sem dar a opção de continuar, não desligue essa proteção só por causa do Lara Search. Por enquanto, o programa não pode ser instalado nesse computador.
 
-**Atualizar:** feche o Lara Search e instale a versão nova por cima. O que já foi lido é aproveitado.
+**Atualizar:** feche o Lara Search e instale a versão nova por cima. Se ele estiver só com o ícone perto do relógio, clique no ícone e escolha **Fechar de verdade**. O que já foi lido é aproveitado.
 
 **Desinstalar:** abra **Configurações → Aplicativos → Aplicativos instalados**, procure **Lara Search** e escolha **Desinstalar**. O programa pergunta se você também quer apagar o índice de busca. Seus documentos nunca são apagados.
 
@@ -122,6 +128,7 @@ Os passos 5 e 6 só são necessários uma vez para cada versão instalada.
 2. **Você já pode buscar durante a leitura.** Os resultados aumentam conforme ela avança.
 3. Os documentos escaneados ficam para o fim, porque demoram mais.
 4. Para ler só uma pasta, use **Onde procurar → Só em uma pasta**.
+5. No Windows, o programa pergunta uma vez se deve abrir sozinho quando o computador ligar. Se você aceitar, o X só esconde a janela, e ele continua perto do relógio. Para sair, use **Mais → Fechar de verdade**. A opção pode ser mudada em **Mais → Iniciar com o Windows**.
 
 | Digite | Para encontrar |
 |---|---|
@@ -135,9 +142,10 @@ Os passos 5 e 6 só são necessários uma vez para cada versão instalada.
 ## Privacidade e segurança
 
 - **Seus arquivos são abertos só para leitura.** O programa nunca altera, move nem apaga documentos.
-- **O conteúdo não sai do computador.** Não há telemetria nem atualização automática. Há uma única exceção, e só quando você clica: sem um programa de mapas instalado, **Ver no mapa** abre a coordenada no Google Maps.
+- **O conteúdo não sai do computador.** Não há telemetria, e o programa não se atualiza sozinho pela internet. Há uma única exceção, e só quando você clica: sem um programa de mapas instalado, **Ver no mapa** abre a coordenada no Google Maps.
 - **O índice contém o texto dos seus documentos.** Ele fica na sua pasta de usuário, com acesso restrito à sua conta, mas não é criptografado. Um administrador do computador ainda pode conseguir acessá-lo.
 - **Os registros de erro** não guardam conteúdo, nomes de arquivo nem o que você buscou.
+- **O diagnóstico** de **Mais → Preciso de ajuda** só tem totais e códigos. Você lê o texto antes de salvar, e nada é enviado.
 
 O índice fica em `%LOCALAPPDATA%\Lara Search` no Windows e em `~/Library/Application Support/Lara Search` no Mac.
 
@@ -153,7 +161,7 @@ Ainda não lê sozinho pen drives, HDs externos USB nem pastas de rede. Arquivos
 
 ### Um arquivo não aparece. O que fazer?
 
-Clique em **Não lidos** para ver se ele tem senha, está danificado ou não pôde ser reconhecido. Se for novo, clique em **Atualizar agora**. Texto escrito à mão e cópias muito apagadas costumam não ser reconhecidos.
+Clique em **Mais → Arquivos não lidos** para ver se ele tem senha, está danificado ou não pôde ser reconhecido. Se for novo, clique em **Mais → Atualizar agora**. Texto escrito à mão e cópias muito apagadas costumam não ser reconhecidos.
 
 ## Para desenvolvedores
 
@@ -193,11 +201,6 @@ As decisões técnicas estão em [PROJETO.md](PROJETO.md).
 
 ## Próximos passos
 
-- [ ] Atualização automática da busca quando os arquivos mudam, com o programa aberto
-- [ ] Ver o documento antes de abrir
-- [ ] Sugestão de grafias parecidas
-- [ ] Copiar arquivo
-- [ ] Diagnóstico para suporte
 - [ ] Pen drives e HDs externos
 - [ ] Fotos de documentos
 - [ ] Mais formatos de arquivo
