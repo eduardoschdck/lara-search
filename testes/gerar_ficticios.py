@@ -7,6 +7,7 @@ import datetime as dt
 import io
 import os
 import shutil
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -18,6 +19,7 @@ import xlwt
 from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas
+from xlwt.CompoundDoc import XlsDoc
 
 MODELOS = Path(__file__).parent / "modelos"
 CPF = "123.456.789-09"
@@ -170,7 +172,94 @@ def gerar(raiz: Path):
         data_arquivo(c, *d)
 
 
+def pptx(caminho, slides, notas=(), criado="2022-04-05T12:00:00Z"):
+    """Os slides ficam gravados na ordem contrária, como depois de uma pessoa mudar a ordem."""
+    ns = ('xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+
+    def corpo(tag, linhas):
+        ps = "".join(f"<a:p><a:r><a:t>{l}</a:t></a:r></a:p>" for l in linhas)
+        return f"<p:{tag} {ns}><p:cSld><p:spTree><p:sp><p:txBody>{ps}</p:txBody></p:sp></p:spTree></p:cSld></p:{tag}>"
+
+    n = len(slides)
+    with zipfile.ZipFile(caminho, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("ppt/presentation.xml", f'<p:presentation {ns}><p:sldIdLst>' + "".join(
+            f'<p:sldId id="{256 + i}" r:id="rId{n - i}"/>' for i in range(n)) + "</p:sldIdLst></p:presentation>")
+        z.writestr("ppt/_rels/presentation.xml.rels", rels + "".join(
+            f'<Relationship Id="rId{i}" Type="{rel}/slide" Target="slides/slide{i}.xml"/>' for i in range(1, n + 1)) + "</Relationships>")
+        for i, linhas in enumerate(slides):
+            z.writestr(f"ppt/slides/slide{n - i}.xml", corpo("sld", linhas))
+        for i, linhas in dict(notas).items():
+            z.writestr(f"ppt/slides/_rels/slide{n - i}.xml.rels", f'{rels}<Relationship Id="rId1" Type="{rel}/notesSlide" Target="../notesSlides/n{i}.xml"/></Relationships>')
+            z.writestr(f"ppt/notesSlides/n{i}.xml", corpo("notes", linhas))
+        z.writestr("docProps/core.xml", '<c:coreProperties xmlns:c="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+                   f'xmlns:d="http://purl.org/dc/terms/"><d:created>{criado}</d:created></c:coreProperties>')
+
+
+def ppt_antigo(caminho, textos, modelo="Clique para editar", senha=False):
+    """Só o necessário de um PowerPoint 97-2003."""
+    def reg(tipo, dados, caixa=False):
+        return struct.pack("<HHI", 0xF if caixa else 0, tipo, len(dados)) + dados
+
+    def texto(t):
+        return reg(0x0FA8, t.encode("latin-1")) if t.isascii() else reg(0x0FA0, t.encode("utf-16-le"))
+
+    dados = reg(0x03F8, reg(0x0FF0, texto(modelo), True), True)
+    dados += reg(0x03E8, reg(0x0FF0, b"".join(map(texto, textos)), True) + reg(0x03EA, b"\0" * 8), True)
+    dados += reg(0x03EE, texto(textos[0]), True)
+    dados = dados.ljust(4096, b"\0")  # o formato guarda arquivos pequenos de outro jeito
+    if senha:
+        dados = os.urandom(4096)
+    XlsDoc().save(str(caminho), dados)
+    # O gravador só sabe fazer Excel: troca o nome da parte de dentro.
+    b = Path(caminho).read_bytes()
+    velho = "Workbook\0".encode("utf-16-le").ljust(64, b"\0")
+    i = b.index(velho)
+    novo = "PowerPoint Document\0".encode("utf-16-le")
+    Path(caminho).write_bytes(b[:i] + novo.ljust(64, b"\0") + struct.pack("<H", len(novo)) + b[i + 66 :])
+
+
+ODF = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+       'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+       'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"')
+
+
+def odf(caminho, tipo, corpo, estilos="", criado="2021-02-03T10:00:00.123456789", senha=False):
+    """"tipo": text, spreadsheet ou presentation."""
+    mime = f"application/vnd.oasis.opendocument.{tipo}"
+    cifra = "<manifest:encryption-data/>" if senha else ""
+    with zipfile.ZipFile(caminho, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", mime, zipfile.ZIP_STORED)
+        z.writestr("content.xml", f'<office:document-content {ODF} office:version="1.2"><office:body><office:{tipo}>{corpo}</office:{tipo}></office:body></office:document-content>')
+        z.writestr("styles.xml", f"<office:document-styles {ODF}>{estilos}</office:document-styles>")
+        z.writestr("meta.xml", f"<office:document-meta {ODF}><office:meta><meta:creation-date>{criado}</meta:creation-date></office:meta></office:document-meta>")
+        z.writestr("META-INF/manifest.xml", '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">'
+                   f'<manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}">{cifra}</manifest:file-entry></manifest:manifest>')
+
+
+def gerar_novos(raiz: Path):
+    """Formatos que entraram na 0.8.0. Separados para conferir a atualização a partir de versões antigas."""
+    p = raiz / "Formatos novos"
+    p.mkdir(parents=True, exist_ok=True)
+    pptx(p / "Apresentação.pptx", [["Loteamento Fictício"], ["Proprietária: Hermínia Slide", f"CPF {CPF}"]], {1: ["Lembrar da matrícula 55.444"]})
+    ppt_antigo(p / "Reunião antiga.ppt", ["Pauta de Leocádia", "Comprovação de endereço"])
+    odf(p / "Contrato livre.odt", "text", (
+        "<text:tracked-changes><text:p>Texto apagado</text:p></text:tracked-changes><text:h>Contrato de cessão</text:h>"
+        "<text:p>Cedente:<text:s text:c=\"2\"/>Ambrósio <text:span>Livre</text:span>, casado.</text:p>"
+        "<table:table><table:table-row><table:table-cell><text:p>Matrícula 77.888</text:p></table:table-cell></table:table-row></table:table>"),
+        "<office:master-styles><style:master-page><style:footer><text:p>Rodapé Jacira</text:p></style:footer></style:master-page></office:master-styles>")
+    celulas = [["Cliente", "CPF"], ["Teodora Planilha", CPF]]
+    odf(p / "Clientes livres.ods", "spreadsheet", '<table:table table:name="Lista">' + "".join(
+        "<table:table-row>" + "".join(f'<table:table-cell office:value-type="string"><text:p>{c}</text:p></table:table-cell>' for c in l) + "</table:table-row>"
+        for l in celulas) + "</table:table>")
+    odf(p / "Slides livres.odp", "presentation", "".join(
+        f"<draw:page><draw:frame><draw:text-box><text:p>{t}</text:p></draw:text-box></draw:frame></draw:page>" for t in ("Capa", "Doadora Filomena")))
+    (p / "Anotações.txt").write_bytes("Ligar para Conceição Anotada\r\ntel. (11) 5555-0199".encode("cp1252"))
+
+
 if __name__ == "__main__":
     destino = Path(sys.argv[1])
-    gerar(destino)
+    (gerar_novos if "--novos" in sys.argv else gerar)(destino)
     print(f"Arquivos fictícios criados em: {destino}")

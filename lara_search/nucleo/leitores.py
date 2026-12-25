@@ -13,6 +13,7 @@ import pypdfium2 as pdfium
 import python_calamine as calamine
 from defusedxml.ElementTree import iterparse, fromstring
 
+from .apresentacoes import conferir_senha, criado_odf, eh_odf, ler_odf, ler_ppt, ler_pptx
 from .documento import Documento, ErroLeitura
 from .mapas import ler_mapa
 from .normalizar import zeros_perdidos
@@ -21,6 +22,8 @@ from .vencimentos import MAX_POR_ARQUIVO
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _MAX_XML = 600_000_000  # proteção contra arquivos compactados maliciosos
+_MAX_TXT = 20_000_000  # maior que isso é registro de programa, e não documento
+_SLIDES = (".pptx", ".pptm", ".ppsx", ".ppt", ".pps")
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
@@ -39,6 +42,10 @@ def ler(caminho: str, escaneadas: dict[int, str] | None = None) -> Documento:
             return _pdf(caminho, escaneadas or {})
         if ext in (".kml", ".kmz"):
             return ler_mapa(caminho)
+        if ext == ".txt":
+            return _txt(caminho)
+        if ext in (".odt", ".odp"):
+            return ler_odf(caminho, _data_iso, ext == ".odp")
         ole = inicio.startswith(_OLE)
         if ole and _ole_com_senha(caminho):
             raise ErroLeitura("senha")
@@ -47,6 +54,11 @@ def ler(caminho: str, escaneadas: dict[int, str] | None = None) -> Documento:
                 return _doc(caminho)
             if inicio.startswith(b"PK"):
                 return _docx(caminho)
+        elif ext in _SLIDES:
+            if ole:
+                return ler_ppt(caminho, _criado_ole(caminho))
+            if inicio.startswith(b"PK"):
+                return ler_pptx(caminho, _criado_ooxml)
         elif ole or inicio.startswith(b"PK"):
             return _excel(caminho, ole)
         # Arquivos .doc e .xls que por dentro são RTF ou página da internet.
@@ -82,6 +94,33 @@ def _data_plausivel(d) -> float | None:
         return t if d.year > 1980 and t < time.time() + 86400 else None
     except (AttributeError, ValueError, OverflowError, OSError):
         return None
+
+
+def _data_iso(texto: str | None) -> float | None:
+    try:
+        return _data_plausivel(dt.datetime.fromisoformat(texto[:26]))
+    except (TypeError, ValueError):
+        return None
+
+
+def _txt(caminho) -> Documento:
+    if Path(caminho).stat().st_size > _MAX_TXT:
+        raise ErroLeitura("grande")
+    dados = Path(caminho).read_bytes()
+    if dados[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        texto = dados.decode("utf-16", "replace")
+    elif b"\0" in dados[:8192]:  # não é texto, apesar do nome
+        raise ErroLeitura("corrompido")
+    else:
+        try:
+            texto = dados.decode("utf-8-sig")
+        except UnicodeDecodeError:  # Bloco de Notas de Windows antigos
+            texto = dados.decode("cp1252", "replace")
+    if not texto.strip():
+        raise ErroLeitura("vazio")
+    doc = Documento()
+    doc.juntar(texto.replace("\r\n", "\n"))
+    return doc
 
 
 def _so_texto(texto: str) -> Documento:
@@ -158,7 +197,11 @@ def _excel(caminho, ole) -> Documento:
         with zipfile.ZipFile(caminho) as z:
             if sum(i.file_size for i in z.infolist() if i.filename.endswith((".xml", ".bin"))) > _MAX_XML:
                 raise ErroLeitura("grande")
-            criado = _criado_ooxml(z)
+            if eh_odf(z):
+                conferir_senha(z)
+                criado = _data_iso(criado_odf(z))
+            else:
+                criado = _criado_ooxml(z)
     doc = Documento(criado=criado, unidade="celula")
     try:
         livro = calamine.CalamineWorkbook.from_path(caminho)

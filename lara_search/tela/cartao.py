@@ -33,7 +33,7 @@ class Cartao(QFrame):
         v.setContentsMargins(18, 14, 18, 14)
         v.setSpacing(4)
         v.addWidget(rotulo(textos.nome_arquivo(r.nome), "nome"))
-        onde = [textos.TIPOS.get(r.tipo, r.tipo)]
+        onde = [textos.tipo(r)]
         if r.local:
             onde.append(r.local)
         if r.escaneado:

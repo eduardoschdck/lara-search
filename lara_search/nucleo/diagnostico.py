@@ -15,7 +15,7 @@ from .. import VERSAO
 from . import indice
 from .documento import VERSAO_LEITOR
 
-_TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas"}
+_TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas", "slides": "Apresentações", "texto": "Texto simples"}
 _MOTIVOS = {
     "senha": "Protegido por senha", "corrompido": "Danificado ou em formato desconhecido", "vazio": "Vazio",
     "em_uso": "Em uso ou sem permissão", "sumiu": "Fora do lugar na hora da leitura", "nuvem": "Só na nuvem", "grande": "Grande demais",

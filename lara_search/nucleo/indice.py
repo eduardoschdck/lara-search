@@ -19,6 +19,9 @@ TIPOS = {
     ".xlsx": "excel", ".xlsm": "excel", ".xlsb": "excel", ".xls": "excel",
     ".pdf": "pdf",
     ".kml": "mapa", ".kmz": "mapa",
+    ".pptx": "slides", ".pptm": "slides", ".ppsx": "slides", ".ppt": "slides", ".pps": "slides", ".odp": "slides",
+    ".odt": "word", ".ods": "excel",
+    ".txt": "texto",
 }
 
 _ESQUEMA = """

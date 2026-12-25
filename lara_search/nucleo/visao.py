@@ -73,7 +73,7 @@ class Fonte:
         """Começo e fim do pedaço a mostrar, sem cortar linha no meio quando dá."""
         ini, fim = ocorrencia or (0, 0)
         a, b = max(0, ini - _ANTES), min(len(self.texto), fim + _DEPOIS)
-        if self.mapa.unidade in ("pagina", "item") and (limites := self._limites(ini)):
+        if self.mapa.unidade in ("pagina", "slide", "item") and (limites := self._limites(ini)):
             a, b = max(a, limites[0]), min(b, limites[1])
         if a and self.texto[a - 1] != "\n" and 0 <= (n := self.texto.find("\n", a, ini)):
             a = n + 1

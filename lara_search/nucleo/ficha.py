@@ -213,7 +213,7 @@ _ESPECIES = (
     ("Contrato", r"contrato|compromisso de compra"), ("Recibo", r"recibo|recebi de"), ("Declaração", r"declaracao"),
     ("Laudo", r"laudo"), ("Memorial descritivo", r"memorial descritivo"),
 )
-_DO_TIPO = {"excel": "Planilha", "mapa": "Mapa"}
+_DO_TIPO = {"excel": "Planilha", "mapa": "Mapa", "slides": "Apresentação"}
 
 
 def especie(nome: str, texto: str, tipo: str) -> str:

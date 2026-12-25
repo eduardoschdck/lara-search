@@ -1,6 +1,7 @@
 """Frases mostradas na tela e cálculo dos períodos de data."""
 
 import datetime as dt
+import os
 
 MOTIVOS = {
     "senha": "Protegido por senha",
@@ -28,7 +29,12 @@ def motivo_original(motivo: str) -> str:
     return _SEM_ORIGINAL.get(motivo, "O arquivo não pôde ser lido agora.")
 
 
-TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas"}
+TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas", "slides": "PowerPoint", "texto": "Texto simples"}
+_LIBREOFFICE = {".odt": "Texto do LibreOffice", ".ods": "Planilha do LibreOffice", ".odp": "Apresentação do LibreOffice"}
+
+
+def tipo(r) -> str:
+    return _LIBREOFFICE.get(os.path.splitext(r.nome)[1].lower()) or TIPOS.get(r.tipo, r.tipo)
 
 
 def numero(n: int) -> str:
@@ -66,7 +72,7 @@ def em_arquivos(n: int) -> str:
     return "em 1 arquivo" if n == 1 else f"em {numero(n)} arquivos"
 
 
-_PLURAIS = {"Procuração": "procurações", "Certidão": "certidões", "Declaração": "declarações",
+_PLURAIS = {"Apresentação": "apresentações", "Procuração": "procurações", "Certidão": "certidões", "Declaração": "declarações",
             "Memorial descritivo": "memoriais descritivos", "Outro documento": "outros documentos"}
 
 
