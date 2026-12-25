@@ -5,15 +5,20 @@ from dataclasses import dataclass, field
 
 from .normalizar import (
     PREFIXO_MATRICULA,
+    PREFIXO_SEM_DDD,
+    PREFIXO_TELEFONE,
     ROTULOS_MATRICULA,
+    cpf_valido,
     dobrar,
     eh_numero_curto,
     limpar,
     separar,
+    telefones,
 )
 
 _LIGACOES = frozenset({"de", "da", "do", "das", "dos", "e"})
 _ROTULOS_DOC = frozenset({"cpf", "cnpj", "cgc"})
+_ROTULOS_FONE = frozenset({"telefone", "tel", "fone", "celular", "cel", "whatsapp"})
 _ASPAS = str.maketrans({"“": '"', "”": '"', "„": '"', "«": '"', "»": '"'})
 
 
@@ -21,6 +26,8 @@ _ASPAS = str.maketrans({"“": '"', "”": '"', "„": '"', "«": '"', "»": '"'
 class Parte:
     termos: tuple[str, ...]
     comeco: bool  # aceita palavra incompleta
+    telefone: tuple[str, str] | None = None  # (DDD ou vazio, número)
+    soltas: tuple["Parte", ...] = ()  # "5000 6000" pode ser telefone ou duas matrículas
 
     @property
     def numero(self) -> bool:
@@ -28,6 +35,14 @@ class Parte:
 
     def fts(self, inteira=False) -> str:
         frase = '"' + " ".join(self.termos) + '"'
+        if self.telefone:
+            ddd, numero = self.telefone
+            itens = [frase, f'"{numero}"', f'"{PREFIXO_TELEFONE}{ddd}{numero}"']
+            if ddd:  # quem anotou sem DDD também vale; com outro DDD, não
+                itens.append(f'"{PREFIXO_SEM_DDD}{numero}"')
+            if self.soltas:
+                itens.append("(" + " AND ".join(p.fts() for p in self.soltas) + ")")
+            return "(" + " OR ".join(itens) + ")"
         return frase + (" *" if self.comeco and not inteira else "")
 
 
@@ -56,8 +71,19 @@ class Consulta:
         perto = " ".join(p.fts() for p in nomes)
         return [f"NEAR({colados}, {2 * n - 3})", f"NEAR({perto}, {2 * n})"]
 
+    def para(self, texto_dobrado: str) -> "Consulta":
+        """Neste texto, "5000 6000" é um telefone ou são dois números separados?"""
+        if not any(p.soltas for p in self.partes):
+            return self
+        achados = {t.numero for t in telefones(texto_dobrado)}
+        partes = []
+        for p in self.partes:
+            partes += p.soltas if p.soltas and p.telefone[1] not in achados else (p,)
+        return Consulta(partes, self.rotulo_matricula)
+
     def matricula(self) -> str | None:
-        curtos = [p.termos[0] for p in self.partes if len(p.termos) == 1 and eh_numero_curto(p.termos[0])]
+        partes = [s for p in self.partes for s in (p.soltas or (p,))]
+        curtos = [p.termos[0] for p in partes if len(p.termos) == 1 and eh_numero_curto(p.termos[0])]
         if not curtos:
             return None
         return " OR ".join(f'"{PREFIXO_MATRICULA}{n}"' for n in curtos)
@@ -73,6 +99,12 @@ def interpretar(digitado: str) -> Consulta:
             continue
         if i % 2:  # entre aspas
             c.partes.append(Parte(tuple(t.texto for t in termos), False))
+            continue
+        for f in _telefones(pedaco, termos):
+            dentro = [t for t in termos if f.inicio <= t.inicio < f.fim]
+            soltos.append(_parte_telefone(pedaco, f, dentro))
+            termos = [t for t in termos if t not in dentro]
+        if not termos:
             continue
         # Números ligados por pontuação ficam em ordem: 12/03/2024, 12.345/2020.
         grupo = [termos[0]]
@@ -91,6 +123,8 @@ def interpretar(digitado: str) -> Consulta:
     uteis = [p for p in soltos if p.termos[0] not in _LIGACOES]
     if tem_doc:
         uteis = [p for p in uteis if p.termos[0] not in _ROTULOS_DOC]
+    if any(p.telefone for p in uteis):
+        uteis = [p for p in uteis if p.termos[0] not in _ROTULOS_FONE]
     if tem_numero and tem_curto and any(p.termos[0] in ROTULOS_MATRICULA for p in uteis):
         uteis = [p for p in uteis if p.termos[0] not in ROTULOS_MATRICULA]
         c.rotulo_matricula = True
@@ -100,6 +134,22 @@ def interpretar(digitado: str) -> Consulta:
         if p not in c.partes:
             c.partes.append(p)
     return c
+
+
+def _telefones(pedaco, termos):
+    if any(t.texto in ROTULOS_MATRICULA or t.texto in _ROTULOS_DOC for t in termos):
+        return []  # a pessoa já disse que o número é outra coisa
+    cpfs = {t.inicio for t in termos if t.texto[0] == "0" and cpf_valido(t.texto)}  # "012..." não é 0 + DDD
+    return [
+        f for f in telefones(pedaco) if f.inicio not in cpfs
+        and all(f.inicio <= t.inicio and t.fim <= f.fim for t in termos if t.inicio < f.fim and t.fim > f.inicio)
+    ]
+
+
+def _parte_telefone(pedaco, f, dentro) -> Parte:
+    certo = len(dentro) == 1 or (f.ddd and len(f.numero) == 9) or f.numero[0] == "0" or re.search(r"[^0-9 ]", pedaco[f.inicio : f.fim])
+    soltas = () if certo else tuple(_parte([t]) for t in dentro)
+    return Parte(tuple(t.texto for t in dentro), False, (f.ddd, f.numero), soltas)
 
 
 def _parte(grupo) -> Parte:

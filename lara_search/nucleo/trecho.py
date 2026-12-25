@@ -3,7 +3,7 @@
 import re
 
 from .consulta import Consulta
-from .normalizar import dobrar
+from .normalizar import dobrar, telefones
 
 _ANTES, _DEPOIS = 70, 110
 _MAX_ACHADOS = 3000
@@ -39,6 +39,12 @@ def achar(texto_dobrado: str, consulta: Consulta) -> list[tuple[int, int, int]]:
             while ini < m.end() and not texto_dobrado[ini].isalnum():
                 ini += 1
             achados.append((ini, m.end(), i))
+        if parte.telefone:
+            ddd, numero = parte.telefone
+            achados += [
+                (t.inicio + (texto_dobrado[t.inicio] in "(+"), t.fim, i)
+                for t in telefones(texto_dobrado) if t.numero == numero and (not ddd or t.ddd in ("", ddd))
+            ][:_MAX_ACHADOS]
     achados.sort()
     return achados
 
@@ -63,6 +69,7 @@ def _melhor(achados, texto_dobrado, consulta):
 def montar(texto: str, consulta: Consulta) -> tuple[list[tuple[str, bool]], int | None]:
     """Pedaços (texto, destacado) e a posição principal, ou None se nada foi achado."""
     dobrado = dobrar(texto)
+    consulta = consulta.para(dobrado)
     achados = achar(dobrado, consulta)
     if not achados:
         return [], None

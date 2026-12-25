@@ -10,12 +10,21 @@ from typing import NamedTuple
 
 ROTULOS_MATRICULA = frozenset({"matricula", "matriculas", "matr", "mat"})
 PREFIXO_MATRICULA = "matx"  # termo interno: número perto da palavra "matrícula"
+PREFIXO_TELEFONE = "xtel"  # termo interno: telefone sem pontuação, com e sem DDD
+PREFIXO_SEM_DDD = "xtels"  # termo interno: telefone escrito sem DDD
 
 
 class Termo(NamedTuple):
     texto: str
     inicio: int
     fim: int
+
+
+class Telefone(NamedTuple):
+    inicio: int
+    fim: int
+    ddd: str  # vazio quando não foi escrito
+    numero: str  # 8 ou 9 algarismos, ou o 0800 inteiro
 
 
 class _Dobra(dict):
@@ -75,6 +84,29 @@ _SEM_DOCUMENTO = _juntar_padroes(_ROTULO, _COMUNS)
 _PONTUADO = re.compile(r"\w+\s?\.\s?\w+\s?\.\s?\w+(?:\s?/\s?\w+\s?[-./]\s?|\s?[-.]\s?)\d\d")
 _PALAVRA = re.compile(r"[0-9a-z]+")
 _NAO_ALFANUM = re.compile(r"[^0-9a-z]+")
+
+
+# Não aceita quebra de linha: numa tabela, o número de baixo é de outra pessoa.
+_TELEFONE = re.compile(
+    r"""(?:(?<![0-9a-z])|(?<=tel)|(?<=cel)|(?<=fone))(?<![0-9][.,-])
+    (?:(?P<gratis>0[38]00[ .-]{0,3}\d{3}[ .-]?\d{4})
+      |(?:
+         (?:(?:\+|00)?55[ .-]{0,2})?                        # Brasil
+         (?:\([ ]?)?(?:0[ -]?(?:(?:xx|\*\*|\d\d)[ -]?)?)?       # 0, 0xx ou operadora
+         (?P<ddd>[1-9][1-9])[ ]?\)?[ .-]{0,3}
+       )?
+       (?P<a>9[ .-]?\d{4}|[2-9]\d{3})[ .-]{0,3}(?P<b>\d{4})
+    )(?![0-9a-z])(?![.,-]\d)""",
+    re.VERBOSE,
+)
+
+
+def telefones(dobrado: str) -> list[Telefone]:
+    """O que tem formato de telefone. Pode ser outro número: serve só para somar resultados."""
+    return [
+        Telefone(*m.span(), m["ddd"] or "", _NAO_ALFANUM.sub("", m["gratis"] or m["a"] + m["b"]))
+        for m in _TELEFONE.finditer(dobrado)
+    ]
 
 
 def cpf_valido(d: str) -> bool:
@@ -144,6 +176,11 @@ def separar(dobrado: str) -> tuple[list[Termo], list[str]]:
                 # Pode ser coincidência: os pedaços também continuam encontráveis.
                 extras.extend(map(_simples, _SEM_DOCUMENTO.finditer(trecho)))
         junta(Termo(texto, ini, pos))
+    for t in telefones(dobrado):
+        if t.ddd:
+            extras += (PREFIXO_TELEFONE + t.numero, PREFIXO_TELEFONE + t.ddd + t.numero)
+        elif t.fim - t.inicio > len(t.numero):  # escrito tudo junto, o próprio número já é um termo
+            extras += (PREFIXO_TELEFONE + t.numero, PREFIXO_SEM_DDD + t.numero)
     return termos, extras
 
 
