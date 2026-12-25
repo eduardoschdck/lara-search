@@ -59,7 +59,8 @@ Já existem bons buscadores de conteúdo, como o [AnyTXT Searcher](https://anytx
 | **CPF, CNPJ e matrícula** | `123.456.789-09` e `12345678909` dão o mesmo resultado. Recupera zeros que o Excel apagou e aceita CNPJ com letras. |
 | **Telefones** | `(48) 99999-1234`, `48999991234` e `99999-1234` se encontram, com ou sem DDD. |
 | **Documentos escaneados** | Reconhece o texto de PDFs em imagem, em português e sem internet. |
-| **Ver antes de abrir** | Mostra a página do PDF, o texto do Word ou as linhas da planilha, com o que você buscou marcado. |
+| **Fotos de documentos** | Encontra pelo texto fotos (JPG e PNG) de RG, contratos e recibos. Fotos sem texto de documento, como as de família, ficam fora da busca. |
+| **Ver antes de abrir** | Mostra a página do PDF, a foto, o texto do Word ou as linhas da planilha, com o que você buscou marcado. |
 | **Você quis dizer** | Sugere grafias parecidas que existem nos seus documentos, como "Souza" para "Sousa". |
 | **Copiar arquivo** | Copia o documento para você colar em uma pasta, no e-mail ou em uma conversa. |
 | **Atualização automática** | Com o programa aberto, confere os discos de tempos em tempos e lê o que mudou. No Windows, pode abrir sozinho com o computador. |
@@ -69,7 +70,7 @@ Já existem bons buscadores de conteúdo, como o [AnyTXT Searcher](https://anytx
 | **Mapas** | Lê arquivos do Google Earth e abre o lugar no mapa. |
 | **Filtros e ordem** | Por data, tipo e nome do arquivo; por relevância, data ou ordem alfabética. |
 
-**Arquivos lidos:** Word (`.docx`, `.docm`, `.doc`), Excel (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`), PDF e Google Earth (`.kml`, `.kmz`).
+**Arquivos lidos:** Word (`.docx`, `.docm`, `.doc`), Excel (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`), PowerPoint (`.pptx`, `.pptm`, `.ppsx`, `.ppt`, `.pps`), PDF, LibreOffice (`.odt`, `.ods`, `.odp`), texto simples (`.txt`), fotos (`.jpg`, `.jpeg`, `.png`) e Google Earth (`.kml`, `.kmz`).
 
 <details>
 <summary><b>Ver mais telas</b></summary>
@@ -83,7 +84,7 @@ Já existem bons buscadores de conteúdo, como o [AnyTXT Searcher](https://anytx
 </details>
 
 > [!IMPORTANT]
-> A ficha, os vencimentos e o texto dos escaneados são obtidos automaticamente e podem ter falhas. Confira sempre no documento original.
+> A ficha, os vencimentos e o texto dos escaneados e das fotos são obtidos automaticamente e podem ter falhas. Confira sempre no documento original.
 
 ## Instalar no Windows 11
 
@@ -127,7 +128,7 @@ Os passos 5 e 6 só são necessários uma vez para cada versão instalada.
 
 1. Ao abrir, o programa começa a ler os discos internos do computador. Pen drives e HDs externos só entram se você quiser. Uma barra mostra o progresso.
 2. **Você já pode buscar durante a leitura.** Os resultados aumentam conforme ela avança.
-3. Os documentos escaneados ficam para o fim, porque demoram mais.
+3. Os documentos escaneados e as fotos ficam para o fim, porque demoram mais. Com milhares de fotos, a primeira leitura pode levar horas, mas a busca já funciona.
 4. Para ler só uma pasta, use **Onde procurar → Só em uma pasta**.
 5. No Windows, o programa pergunta uma vez se deve abrir sozinho quando o computador ligar. Se você aceitar, o X só esconde a janela, e ele continua perto do relógio. Para sair, use **Mais → Fechar de verdade**. A opção pode ser mudada em **Mais → Iniciar com o Windows**.
 
@@ -161,6 +162,10 @@ O Lara Search ainda não tem assinatura digital, um certificado pago que identif
 Pen drives, cartões e HDs externos, sim. Ao conectar, o programa pergunta se deve incluir. O texto dos documentos fica guardado neste computador, mesmo depois de retirar. Para apagar, use **Onde procurar → Pen drives e HDs externos → Tirar da busca**. Pastas de rede e celulares ainda não são lidos.
 
 Arquivos do OneDrive ou do iCloud que estão só na nuvem não são abertos, para não forçar o download: eles aparecem apenas pelo nome.
+
+### Uma foto de documento não aparece. Por quê?
+
+O programa só mostra fotos em que reconhece texto de documento. Fotos tremidas, escuras, de longe ou com texto à mão podem ficar de fora. As fotos do iPhone no formato HEIC ainda não são lidas.
 
 ### Um arquivo não aparece. O que fazer?
 
@@ -204,8 +209,7 @@ As decisões técnicas estão em [PROJETO.md](PROJETO.md).
 
 ## Próximos passos
 
-- [ ] Fotos de documentos
-- [ ] Mais formatos de arquivo
+- [ ] Fotos do iPhone (HEIC)
 - [ ] Assinatura digital dos instaladores
 
 ## Como contribuir
