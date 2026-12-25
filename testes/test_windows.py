@@ -72,8 +72,8 @@ def test_le_um_disco_com_duas_particoes(tmp_path):
     pasta.mkdir()
 
     def diskpart(*passos):
-        (tmp_path / "passos.txt").write_text("\n".join(passos))
-        r = subprocess.run(["diskpart", "/s", str(tmp_path / "passos.txt")], capture_output=True, text=True, errors="replace")
+        (tmp_path / "passos.diskpart").write_text("\n".join(passos))
+        r = subprocess.run(["diskpart", "/s", str(tmp_path / "passos.diskpart")], capture_output=True, text=True, errors="replace")
         assert r.returncode == 0, r.stdout
 
     diskpart(
@@ -111,8 +111,8 @@ def test_disco_externo_que_troca_de_letra(tmp_path, monkeypatch):
     monkeypatch.setattr(windows, "_barramento", lambda k, volume: 7 if normal(k, volume) == 15 else normal(k, volume))
 
     def diskpart(*passos):
-        (tmp_path / "passos.txt").write_text("\n".join(passos))
-        r = subprocess.run(["diskpart", "/s", str(tmp_path / "passos.txt")], capture_output=True, text=True, errors="replace")
+        (tmp_path / "passos.diskpart").write_text("\n".join(passos))
+        r = subprocess.run(["diskpart", "/s", str(tmp_path / "passos.diskpart")], capture_output=True, text=True, errors="replace")
         assert r.returncode == 0, r.stdout
 
     def esperar(ext, raiz):
