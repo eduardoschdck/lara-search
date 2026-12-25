@@ -5,7 +5,7 @@ import html
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-from ..nucleo.indice import Resultado
+from ..nucleo.indice import TEMPORARIOS, Resultado
 from . import textos
 from .estilo import CORES
 
@@ -74,6 +74,10 @@ def _destacar(trecho) -> str:
 
 
 def _aviso(r: Resultado) -> str:
+    if r.estado == "ok" and r.motivo in TEMPORARIOS:
+        motivo = textos.MOTIVOS[r.motivo]
+        return (f"O texto é da última leitura e pode estar desatualizado. Motivo: {motivo[0].lower()}{motivo[1:]}. "
+                "O Lara Search vai tentar ler de novo.")
     if r.estado == "erro":
         motivo = textos.MOTIVOS.get(r.motivo, "Erro")
         return f"Encontrado pelo nome. O conteúdo não pôde ser lido: {motivo[0].lower()}{motivo[1:]}."

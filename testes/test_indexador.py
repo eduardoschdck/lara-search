@@ -270,3 +270,120 @@ def test_sem_pasta_escolhida_le_o_computador_inteiro(tmp_path, monkeypatch):
     indexador._rodar(str(dados), Canal(), None)
     registro._arquivo = None
     assert avisos[-1]["total"] == 2
+
+
+def _servir_em_uso(canal):
+    while True:
+        canal.recv()
+        canal.send(("erro", "em_uso"))
+
+
+
+
+def _com_leitor(con, servir):
+    l = Leitor(servir=servir)
+    try:
+        processar(con, [l])
+    finally:
+        l.encerrar()
+
+
+@pytest.mark.parametrize("motivo", ["em_uso", "sumiu", "nuvem"])
+def test_erro_temporario_preserva_texto_e_ocr(con, tmp_path, motivo):
+    docs = tmp_path / "docs"
+    gerar(docs)
+    indexar(con, docs)
+    id_, nome, escaneado = con.execute("SELECT id, nome, paginas_ocr FROM arquivos WHERE nome = 'Documento escaneado.pdf'").fetchone()
+    vencem = con.execute("SELECT count(*) FROM vencimentos").fetchone()[0]
+    ocr = con.execute("SELECT count(*) FROM ocr WHERE id = ? AND texto <> ''", (id_,)).fetchone()[0]
+    assert escaneado and ocr
+    for i, n in con.execute("SELECT id, nome FROM arquivos WHERE estado = 'ok'").fetchall():
+        indice.gravar_erro(con, i, n, motivo)
+    assert buscar(con, "12345678909")[0] == 8
+    assert con.execute("SELECT count(*) FROM ocr WHERE id = ? AND texto <> ''", (id_,)).fetchone()[0] == ocr
+    assert con.execute("SELECT count(*) FROM vencimentos").fetchone()[0] == vencem
+    r = next(r for r in buscar(con, "12345678909")[1] if r.id == id_)
+    assert r.trecho and r.escaneado and r.motivo == motivo
+    # Continua marcado para tentar de novo, e a leitura boa tira o aviso.
+    varrer(con, [str(docs)])
+    assert con.execute("SELECT pendente FROM arquivos WHERE id = ?", (id_,)).fetchone()[0] == 1
+    indexar(con, docs)
+    assert next(r for r in buscar(con, "12345678909")[1] if r.id == id_).motivo is None
+
+
+def test_erro_definitivo_continua_apagando(con, tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    word(docs / "a.docx", ["Anacleto"])
+    indexar(con, docs)
+    indice.gravar_erro(con, 1, "a.docx", "senha")
+    assert buscar(con, "anacleto")[0] == 0 and buscar(con, "a.docx")[0] == 1
+
+
+def test_arquivo_novo_em_uso_aparece_pelo_nome(con, tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    word(docs / "a.docx", ["Anacleto"])
+    varrer(con, [str(docs)])
+    _com_leitor(con, _servir_em_uso)
+    r = buscar(con, "a.docx")[1][0]
+    assert (r.estado, r.motivo) == ("erro", "em_uso")
+
+
+def test_tenta_de_novo_sozinho(con, tmp_path, monkeypatch):
+    from lara_search.nucleo.indexador import repetir_temporarios
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    word(docs / "a.docx", ["Anacleto"])
+    word(docs / "b.docx", ["Bernardino"])
+    indexar(con, docs)
+    assert repetir_temporarios(con) == 0
+    word(docs / "a.docx", ["Adalberto mudou"])
+    varrer(con, [str(docs)])
+    _com_leitor(con, _servir_em_uso)
+    assert buscar(con, "anacleto")[0] == 1 and pendentes(con) == 0
+    monkeypatch.setattr("lara_search.nucleo.indexador.so_na_nuvem", lambda st: True)
+    assert repetir_temporarios(con) == 0  # abrir forçaria o download
+    monkeypatch.setattr("lara_search.nucleo.indexador.so_na_nuvem", lambda st: False)
+    assert repetir_temporarios(con) == 1  # só o que falhou
+    _ler_pendentes(con)
+    assert buscar(con, "adalberto")[0] == 1 and buscar(con, "anacleto")[0] == 0
+    assert repetir_temporarios(con) == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="permissões do Mac")
+def test_processo_tenta_de_novo_sem_ninguem_pedir(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from lara_search.nucleo import indexador
+
+    docs, dados = tmp_path / "docs", tmp_path / "dados"
+    docs.mkdir()
+    dados.mkdir()
+    word(docs / "a.docx", ["Anacleto"])
+    (docs / "a.docx").chmod(0)
+    monkeypatch.setattr(indexador, "REPETIR", 0)
+    monkeypatch.setattr("lara_search.plataforma.baixa_prioridade", lambda: None)
+    monkeypatch.setattr(indexador.mp, "parent_process", lambda: SimpleNamespace(is_alive=lambda: True))
+    prontos = []
+
+    class Canal:
+        saiu = False
+        fim = time.time() + 30
+
+        def send(self, a):
+            if a["fase"] == "pronto":
+                prontos.append(a["erros"])
+                (docs / "a.docx").chmod(0o600)
+
+        def poll(self, tempo=0):
+            return not self.saiu and (0 in prontos or time.time() > self.fim)
+
+        def recv(self):
+            self.saiu = True
+            return ("sair",)
+
+    indexador._rodar(str(dados), Canal(), str(docs))
+    registro._arquivo = None
+    assert prontos[0] == 1 and prontos[-1] == 0

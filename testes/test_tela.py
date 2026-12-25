@@ -220,3 +220,19 @@ def test_progresso_dos_escaneados():
     a = {"fase": "lendo", "total": 10, "pendentes": 0, "paginas": 200, "paginas_faltam": 150, "onde": ""}
     assert textos.trabalhando(a) and textos.porcentagem(a) == 25
     assert textos.progresso(a).startswith("Lendo os documentos escaneados: página 50 de 200 (25%)")
+
+
+@pytest.mark.parametrize("motivo", ["em_uso", "sumiu", "nuvem"])
+def test_avisa_que_o_texto_pode_estar_desatualizado(janela, motivo):
+    from PySide6.QtWidgets import QLabel
+
+    con = indice.abrir(janela._banco)
+    indice.gravar_erro(con, 1, "0.pdf", motivo)
+    con.commit()
+    con.close()
+    janela.campo.setText("fulano")
+    janela.tipo.setCurrentIndex(1)
+    janela.procurar()
+    janela.esperar(lambda: janela.total.text() == "1 arquivo encontrado" and janela.cartoes() == 1)
+    avisos = [r.text() for r in janela.lista.findChildren(QLabel) if r.objectName() == "aviso"]
+    assert len(avisos) == 1 and "pode estar desatualizado" in avisos[0] and "tentar" in avisos[0]

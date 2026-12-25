@@ -12,6 +12,7 @@ from .normalizar import dobrar, limpar, separar
 from .trecho import achar, montar
 
 VERSAO_BANCO = 2
+TEMPORARIOS = ("em_uso", "sumiu", "nuvem")  # motivos que podem se resolver sozinhos
 TIPOS = {
     ".docx": "word", ".docm": "word", ".doc": "word",
     ".xlsx": "excel", ".xlsm": "excel", ".xlsb": "excel", ".xls": "excel",
@@ -134,7 +135,13 @@ def gravar_leitura(con, id_, nome, dados: dict):
 
 
 def gravar_erro(con, id_, nome, motivo: str):
-    """O arquivo não lido continua podendo ser achado pelo nome."""
+    """O arquivo não lido continua podendo ser achado pelo nome.
+
+    Se o motivo é temporário, o que já tinha sido lido fica como está, à espera de nova tentativa.
+    """
+    if motivo in TEMPORARIOS and con.execute("SELECT 1 FROM conteudo WHERE id = ?", (id_,)).fetchone():
+        con.execute("UPDATE arquivos SET pendente = 0, motivo = ? WHERE id = ?", (motivo, id_))
+        return
     con.execute("DELETE FROM busca WHERE rowid = ?", (id_,))
     for tabela in ("conteudo", "ocr", "vencimentos"):
         con.execute(f"DELETE FROM {tabela} WHERE id = ?", (id_,))

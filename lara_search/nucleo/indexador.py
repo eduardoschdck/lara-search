@@ -19,6 +19,8 @@ from .leitor import Leitor
 
 LEITORES = max(1, min(4, (os.cpu_count() or 2) // 2))
 INTERVALO = 0.7  # segundos entre um aviso e outro para a tela
+REPETIR = 300.0  # segundos até tentar de novo os arquivos em uso; dobra a cada vez
+REPETIR_MAX = 3600.0
 
 
 def _listar(raizes: list[str], falhas: list[str], ignoradas, entrar):
@@ -100,14 +102,9 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
         id_, tamanho, modificado, versao, motivo, pendente = antigo
         mudou = (tamanho, modificado) != (st.st_size, st.st_mtime)
         # Quem está só na nuvem não é relido à toa: perderia o texto que já foi guardado.
-        reler = not so_na_nuvem(st) and (versao != VERSAO_LEITOR or motivo in ("em_uso", "sumiu", "nuvem"))
+        reler = not so_na_nuvem(st) and (versao != VERSAO_LEITOR or motivo in indice.TEMPORARIOS)
         if mudou or (not pendente and reler):
-            if mudou:
-                con.execute("DELETE FROM ocr WHERE id = ?", (id_,))  # as páginas podem ser outras
-            con.execute(
-                "UPDATE arquivos SET pendente = 1, tamanho = ?, modificado = ?, criado_sistema = ? WHERE id = ?",
-                (st.st_size, st.st_mtime, criado, id_),
-            )
+            _por_na_fila(con, id_, st, mudou)
     if parou:
         con.commit()
         return False
@@ -121,6 +118,35 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
     indice.apagar(con, apagados)
     con.commit()
     return True
+
+
+def _por_na_fila(con, id_, st, mudou: bool):
+    if mudou:
+        # As páginas podem ser outras. O texto já guardado continua valendo até a próxima leitura.
+        con.execute("DELETE FROM ocr WHERE id = ?", (id_,))
+    con.execute(
+        "UPDATE arquivos SET pendente = 1, tamanho = ?, modificado = ?, criado_sistema = ? WHERE id = ?",
+        (st.st_size, st.st_mtime, getattr(st, "st_birthtime", st.st_mtime), id_),
+    )
+
+
+def repetir_temporarios(con) -> int:
+    """Põe de volta na fila o que estava em uso, fora do lugar ou na nuvem. Devolve quantos."""
+    linhas = con.execute(
+        f"""SELECT id, caminho, tamanho, modificado FROM arquivos
+            WHERE NOT pendente AND motivo IN ({','.join('?' * len(indice.TEMPORARIOS))})""", indice.TEMPORARIOS
+    ).fetchall()
+    n = 0
+    for id_, caminho, tamanho, modificado in linhas:
+        try:
+            st = os.stat(caminho, follow_symlinks=False)
+        except OSError:
+            continue
+        if not so_na_nuvem(st):
+            _por_na_fila(con, id_, st, (tamanho, modificado) != (st.st_size, st.st_mtime))
+            n += 1
+    con.commit()
+    return n
 
 
 def _proximas(con, em_curso: set, pulados: set) -> list[tuple]:
@@ -179,7 +205,7 @@ def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None)
             if not leu:
                 registro.anotar("nao_lido", f"arquivo={id_} motivo={dados}" + (f" pagina={pagina}" if pagina else ""))
             if modo == "ocr":
-                if leu or dados not in ("sumiu", "em_uso", "nuvem"):
+                if leu or dados not in indice.TEMPORARIOS:
                     indice.gravar_pagina(con, id_, pagina, dados if leu else "")
                 else:
                     pulados.add(id_)
@@ -238,10 +264,20 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
 
     leitores: list[Leitor] = []
     ordens.append(("lugar", so_pasta) if so_pasta else ("atualizar",))
+    pronto = False
     try:
         while True:
+            espera, desde = REPETIR, time.monotonic()
             while not ha_ordem():
                 canal.poll(2)
+                if pronto and time.monotonic() - desde >= espera:
+                    # Sem barra de progresso: são poucos arquivos, e a pessoa não pediu nada.
+                    if repetir_temporarios(con):
+                        processar(con, leitores, ha_ordem)
+                        if not ordens:
+                            avisar("pronto")
+                    espera, desde = min(espera * 2, REPETIR_MAX), time.monotonic()
+            pronto = False
             ordem = ordens.popleft()
             if ordem[0] == "sair":
                 return
@@ -266,6 +302,7 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
             processar(con, leitores, ha_ordem, lambda onde: avisar("lendo", onde))
             if not ordens:
                 avisar("pronto")
+                pronto = True
     finally:
         for l in leitores:
             l.encerrar()
