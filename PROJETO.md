@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. Feito para quem não é técnico.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: o programa lê todos os discos internos, mostra o progresso e onde está cada arquivo. A versão 0.6.0 acrescentou atualização automática, início com o Windows, "Ver", "Você quis dizer", "Copiar arquivo" e "Preciso de ajuda". Publicada em 2026-12-25; falta o teste em um Windows 11. A versão 0.7.0 acrescenta pen drives e HDs externos, a última parte da etapa 3. Publicada em 2026-12-25; falta o teste com pen drives de verdade no Windows 11.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: o programa lê todos os discos internos, mostra o progresso e onde está cada arquivo. A versão 0.6.0 acrescentou atualização automática, início com o Windows, "Ver", "Você quis dizer", "Copiar arquivo" e "Preciso de ajuda". Publicada em 2026-12-25; falta o teste em um Windows 11. A versão 0.7.0 acrescenta pen drives e HDs externos, a última parte da etapa 3. Publicada em 2026-12-25; falta o teste com pen drives de verdade no Windows 11. A versão 0.8.0 acrescenta fotos de documentos, PowerPoint, texto simples e LibreOffice. Falta publicar e testar no Windows 11.
 
 ## Como trabalhar neste projeto
 
@@ -37,7 +37,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 
 - A versão fica em `lara_search/__init__.py` e em `pyproject.toml`. Aumentar as duas juntas a cada instalador novo.
 - `empacotar/lara.spec` (PyInstaller) e `empacotar/instalador.iss` (Inno Setup). O `AppId` do instalador nunca muda: é o que permite instalar por cima.
-- `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que atualiza a partir da 0.6.0, instala, busca, abre a janela, confere o início escondido, reinstala por cima e desinstala.
+- `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que atualiza a partir da 0.7.0, instala, busca, abre a janela, confere o início escondido, reinstala por cima e desinstala.
 - No Mac, o mesmo `lara.spec` cria `dist/Lara Search.app`, só para o desenvolvedor testar. Instalar: copiar para `/Applications`.
 - `LaraSearch --autoteste PASTA RESULTADO.json TERMO...` confere o programa empacotado sem abrir janela e grava só contagens.
 - O instalador não tem assinatura digital: o SmartScreen avisa, e o Controle Inteligente de Aplicativos do Windows 11, se estiver ligado, pode bloquear sem opção de continuar.
@@ -56,6 +56,8 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 | Word .docx | Leitura direta do XML | Cobre tabelas, cabeçalhos, rodapés e caixas de texto |
 | Word .doc | Leitor próprio sobre `olefile` | Não depende de abrir o Word. Reserva: Word instalado, só no Windows |
 | Excel .xlsx e .xls | `python-calamine` | Um leitor para os dois formatos |
+| PowerPoint e LibreOffice | Leitores próprios (`apresentacoes.py`); `.ods` pelo `python-calamine` | Não depende de outro programa. No `.ppt` antigo não se sabe o número do slide |
+| Fotos | Abertas pelo Qt (`fotos.py`) e lidas pelo mesmo OCR | Já vem no programa e corrige a posição anotada pelo celular |
 | PDF | `pypdfium2` | Rápido e com licença permissiva (o PyMuPDF é AGPL) |
 | OCR | Tesseract pelo pacote `tesserocr`, com `lara_search/ocr/por.traineddata` (tessdata_fast) | Funciona offline e dentro do próprio processo leitor, sem outro programa |
 | Instalador | PyInstaller (pasta) + Inno Setup, no GitHub Actions com Windows | Instala por usuário, sem senha de administrador |
@@ -93,13 +95,16 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - Conferência automática: intervalo de 20 vezes o tempo da última conferência, entre 5 minutos e 2 horas; na bateria, 4 vezes maior e um arquivo lido por vez. Até 50 arquivos mudados (`POUCAS`), sem barra de progresso.
 - "Iniciar com o Windows": valor `LaraSearch` em `HKCU\...\Run`, com `--escondido`. Ligado, há ícone perto do relógio e o X só esconde. Pergunta uma única vez (`preferencias.json`). O desinstalador apaga o valor.
 - Abrir com o programa já aberto cria o arquivo vazio `mostrar` na pasta do índice, e a janela que existe aparece.
-- Ações pouco usadas ficam nos botões "Mais", do resultado e do rodapé.
+- Ações pouco usadas ficam no botão "Mais" do rodapé. No resultado todos os botões aparecem; "Ver no mapa" só nos mapas.
 
 ### Escaneados, mapas, vencimentos e ficha
 
 - OCR (`ocr.py`): uma página por tarefa, na tabela `ocr` (texto vazio = nada reconhecido, nulo = falta ler). Só começa quando não há arquivo pendente. Pronta a última página, o arquivo volta para a fila e é gravado com tudo junto. Página com até 400 letras e uma imagem que ocupa mais da metade também passa pelo OCR (carimbo de assinatura digital).
 - Correção de números do OCR só quando os dígitos verificadores conferem.
 - O Tesseract não aceita acento no caminho no Windows: o leitor entra na pasta do idioma e usa caminho relativo.
+- Fotos (`fotos.py`, JPG e PNG): só entra na busca a que tem texto de documento: 6 palavras bem reconhecidas, ou 3 com uma palavra típica ("recibo", "CPF"), ou um CPF/CNPJ válido. As outras ficam com `estado = 'foto'`: não aparecem nem pelo nome, não contam no total nem como "não lidas". Só o diagnóstico diz quantas foram conferidas.
+- As fotos são as últimas da fila de OCR. Durante uma leitura longa, a conferência automática interrompe, lê os arquivos novos e depois continua.
+- HEIC (iPhone) não é lido.
 - Mapas (`mapas.py`): um registro por arquivo, com posição por item. "Ver no mapa" grava uma cópia só do item em `ver no mapa.kml`, na pasta do índice, e nunca toca no original. "Meus lugares" é lido em `AppData\LocalLow\Google\GoogleEarth`.
 - Vencimentos (`vencimentos.py`): só data com palavra de vencimento junto. Prazo ("válida por 30 dias") só vira data se houver um único começo claro; aparece como "calculada". Na dúvida, não mostra. A tela sempre pede para conferir.
 - Ficha (`ficha.py`): CPF, CNPJ ou matrícula. Mostra o que aparece por perto, sem afirmar quem é dono.
@@ -137,7 +142,7 @@ Dentro de `lara_search/`:
 
 Na raiz:
 
-- `testes/`: testes e gerador de arquivos fictícios.
+- `testes/`: testes e gerador de arquivos fictícios. `--novos` cria os formatos da 0.8.0 à parte, para conferir a atualização.
 
 ## Só dá para testar no Windows
 
@@ -156,10 +161,13 @@ Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; 
 
 - 2026-12-24, Mac (SQLite 3.51), 100 mil textos fictícios de 500 palavras: buscas entre 1 e 162 ms, índice de 372 MB, sem o texto guardado. Não inclui a leitura dos arquivos nem a montagem do trecho.
 - 2026-12-24, mesmo Mac, 50 mil arquivos fictícios pequenos (Word, Excel e PDF): leitura em 77 s com 3 leitores, nova varredura sem mudanças em 0,3 s, índice de 302 MB, buscas com trecho entre 1 e 265 ms.
+- 2026-12-25, mesmo Mac, fotos reduzidas a 2400 pontos: de 0,2 a 0,7 s cada uma. 43 imagens sem documento: nenhuma palavra reconhecida. Dos 10 documentos fictícios, os 8 na posição certa foram lidos direto; os 2 virados precisam das tentativas de giro.
 
 ## Pendências conhecidas
 
 - .doc: testado só com arquivo gerado pelo Mac, sem cabeçalho nem rodapé. Conferir na etapa 2 com arquivos fictícios salvos pelo Word. O mesmo vale para .doc e .xls com senha.
+- `.ppt` antigo: testado só com arquivo montado pelos testes. Falta um salvo pelo PowerPoint, inclusive com senha. LibreOffice e `.pptx` também só com arquivos montados.
+- Fotos: medidas só com documentos fictícios montados em computador e paisagens. Falta com fotos de verdade (sombra, dobra, RG plastificado) e o tempo com milhares delas.
 - Pen drives e HDs externos: falta testar com aparelhos de verdade no Windows (aviso ao conectar, "Ejetar", retirar no meio da leitura, leitor de cartão, HD grande). No GitHub Actions, o teste usa um disco virtual.
 - A primeira leitura do computador inteiro ainda não foi medida em um Windows real.
 - Falta conferir em um Windows 11 real: "Abrir", "Mostrar na pasta", avisos do SmartScreen, antivírus e aparência da tela. O GitHub Actions usa Windows Server.

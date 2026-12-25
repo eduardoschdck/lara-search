@@ -26,16 +26,21 @@ function Autoteste {
 uv run python -m testes.gerar_ficticios $docs
 if ($LASTEXITCODE) { throw 'Não criou os arquivos fictícios' }
 
-# Primeiro a 0.6.0, para conferir que atualizar não perde nem relê nada.
+# Primeiro a 0.7.0, para conferir que atualizar não perde nem relê nada.
 $antigo = "$env:RUNNER_TEMP\antigo.exe"
-Invoke-WebRequest 'https://github.com/eduardoschdck/lara-search/releases/download/v0.6.0/LaraSearch-0.6.0-Windows.exe' -OutFile $antigo
+Invoke-WebRequest 'https://github.com/eduardoschdck/lara-search/releases/download/v0.7.0/LaraSearch-0.7.0-Windows.exe' -OutFile $antigo
 Rodar $antigo '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $r = Autoteste
-Conferir ($r.versao -eq '0.6.0' -and $r.total -eq 27) 'a 0.6.0 montou o índice'
+Conferir ($r.versao -eq '0.7.0' -and $r.total -eq 27) 'a 0.7.0 montou o índice'
 Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $r = Autoteste
-Conferir ($r.versao -ne '0.6.0' -and $r.total_antes -eq 27 -and $r.lidos -eq 0) 'atualizar a partir da 0.6.0 preserva o índice e não relê nada'
+Conferir ($r.versao -ne '0.7.0' -and $r.total_antes -eq 27 -and $r.lidos -eq 0) 'atualizar a partir da 0.7.0 preserva o índice e não relê nada'
 Conferir (($r.buscas -join ',') -eq '8,7,6' -and $r.paginas_faltam -eq 0) 'o texto dos escaneados continua lá'
+uv run python -m testes.gerar_ficticios $docs --novos
+if ($LASTEXITCODE) { throw 'Não criou os arquivos fictícios novos' }
+$r = Autoteste
+Conferir ($r.total -eq 36 -and $r.lidos -eq 6) 'os formatos novos entram sem reler os antigos'
+Conferir (($r.buscas -join ',') -eq '11,7,6' -and $r.paginas_faltam -eq 0) 'o texto das fotos de documentos foi reconhecido'
 Remove-Item $dados -Recurse -Force  # daqui em diante, como em um computador novo
 
 Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
@@ -43,9 +48,9 @@ Conferir (Test-Path $exe) 'programa instalado na pasta do usuário'
 Conferir (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Lara Search.lnk") 'ícone na área de trabalho'
 
 $r = Autoteste
-Conferir ($r.total -eq 27 -and $r.pendentes -eq 0) 'leu os 27 arquivos'
+Conferir ($r.total -eq 36 -and $r.pendentes -eq 0) 'leu os 36 arquivos, e a foto de família ficou de fora'
 Conferir ($r.erros -eq 7 -and $r.escaneados -eq 0 -and $r.paginas_faltam -eq 0) 'separou os não lidos e leu as páginas escaneadas'
-Conferir (($r.buscas -join ',') -eq '8,7,6') 'as três buscas acharam tudo, inclusive no escaneado e nos mapas'
+Conferir (($r.buscas -join ',') -eq '11,7,6') 'as três buscas acharam tudo, inclusive no escaneado e nos mapas'
 Conferir ($r.vencimentos -eq 4) 'achou os vencimentos'
 
 $donos = (Get-Acl $dados).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
@@ -88,7 +93,7 @@ Conferir (Esperar { -not (Get-Process LaraSearch -ErrorAction Ignore) }) 'encerr
 
 Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $r = Autoteste
-Conferir ($r.total_antes -eq 27) 'instalar por cima preserva o índice'
+Conferir ($r.total_antes -eq 36) 'instalar por cima preserva o índice'
 Conferir ((Get-ItemProperty $run).LaraSearch) 'instalar por cima mantém o início com o Windows'
 
 Rodar "$env:LOCALAPPDATA\Programs\Lara Search\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'

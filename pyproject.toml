@@ -1,6 +1,6 @@
 [project]
 name = "lara-search"
-version = "0.7.0"
+version = "0.8.0"
 description = "Encontra arquivos pelo conteúdo"
 readme = "README.md"
 license = "GPL-3.0-only"
