@@ -15,6 +15,7 @@ from pathlib import Path
 from ..plataforma import discos, meus_lugares, na_bateria, pastas_ignoradas, so_na_nuvem
 from . import indice, registro
 from .documento import VERSAO_LEITOR
+from .externos import Externos, como_discos, mesma_data
 from .leitor import Leitor
 
 LEITORES = max(1, min(4, (os.cpu_count() or 2) // 2))
@@ -78,19 +79,22 @@ def _listar(raizes: list[str], falhas: list[str], ignoradas, entrar):
             falhas.append(pasta)
 
 
-def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde: None, ignoradas=((), ()), ausentes=(), repetir=True) -> bool:
+def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde: None, ignoradas=((), ()), ausentes=(), repetir=True, ext=None, so=None) -> bool:
     """Compara os discos com o índice e marca só o que mudou. Devolve False se não terminou.
 
     "ausentes" são discos já conhecidos que não estão ligados agora: o que é deles fica no índice.
     Com "repetir" falso, os arquivos em uso esperam a vez deles em repetir_temporarios().
+    "ext" traduz os caminhos dos pen drives. Com "so" (pastas como estão no índice), o resto nem é olhado.
     """
+    guardar = ext.guardar if ext else lambda c: c
     falhas = [r for r in raizes if not os.path.isdir(r)]
     if len(falhas) == len(raizes):
         return False  # tudo fora do ar: não apaga nada do índice
-    falhas += ausentes
+    boas = [r for r in raizes if r not in falhas]
+    cond, args = indice.dentro_de(so) if so is not None else ("1", [])
     conhecidos = {
         r[0]: r[1:]
-        for r in con.execute("SELECT caminho, id, tamanho, modificado, versao_leitor, motivo, pendente FROM arquivos")
+        for r in con.execute("SELECT caminho, id, tamanho, modificado, versao_leitor, motivo, pendente FROM arquivos WHERE " + cond, args)
     }
     vistos = set()
     parou = False
@@ -100,34 +104,39 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
         nonlocal parou, ultimo
         if time.monotonic() - ultimo > INTERVALO:
             con.commit()
-            avisar(pasta)
+            avisar(guardar(pasta))
             parou = deve_parar()
             ultimo = time.monotonic()
         return not parou
 
-    for item, tipo, st in _listar([r for r in raizes if r not in falhas], falhas, ignoradas, entrar):
-        if item.path in vistos:
+    for item, tipo, st in _listar(boas, falhas, ignoradas, entrar):
+        caminho = guardar(item.path)
+        if caminho in vistos:
             continue
-        vistos.add(item.path)
+        vistos.add(caminho)
         criado = getattr(st, "st_birthtime", st.st_mtime)
-        antigo = conhecidos.get(item.path)
+        antigo = conhecidos.get(caminho)
         if antigo is None:
             novo = con.execute(
                 """INSERT INTO arquivos (caminho, nome, pasta, tipo, tamanho, modificado, criado, criado_sistema)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (item.path, item.name, os.path.dirname(item.path), tipo, st.st_size, st.st_mtime, criado, criado),
+                (caminho, item.name, os.path.dirname(caminho), tipo, st.st_size, st.st_mtime, criado, criado),
             )
             indice.gravar_nome(con, novo.lastrowid, item.name)
             continue
         id_, tamanho, modificado, versao, motivo, pendente = antigo
-        mudou = (tamanho, modificado) != (st.st_size, st.st_mtime)
+        mudou = tamanho != st.st_size or not mesma_data(modificado, st.st_mtime, bool(ext and ext.fat(caminho)))
+        if not mudou and modificado != st.st_mtime:  # só o fuso mudou
+            con.execute("UPDATE arquivos SET modificado = ? WHERE id = ?", (st.st_mtime, id_))
         # Quem está só na nuvem não é relido à toa: perderia o texto que já foi guardado.
         reler = not so_na_nuvem(st) and (versao != VERSAO_LEITOR or (repetir and motivo in indice.TEMPORARIOS))
         if mudou or (not pendente and reler):
             _por_na_fila(con, id_, st, mudou)
-    if parou:
+    # Se um pen drive saiu no meio, pastas inteiras podem ter parecido vazias: começa de novo depois.
+    if parou or (ext and ext.atualizar()):
         con.commit()
         return False
+    falhas = [guardar(f) for f in falhas] + list(ausentes)
     # Sumiu do disco: sai do índice, a não ser que a pasta dele não tenha podido ser lida.
     protegidos = tuple(os.path.join(f, "") for f in falhas)
     apagados = [
@@ -150,7 +159,7 @@ def _por_na_fila(con, id_, st, mudou: bool):
     )
 
 
-def repetir_temporarios(con) -> int:
+def repetir_temporarios(con, ext=None) -> int:
     """Põe de volta na fila o que estava em uso, fora do lugar ou na nuvem. Devolve quantos."""
     linhas = con.execute(
         f"""SELECT id, caminho, tamanho, modificado FROM arquivos
@@ -158,6 +167,8 @@ def repetir_temporarios(con) -> int:
     ).fetchall()
     n = 0
     for id_, caminho, tamanho, modificado in linhas:
+        if ext and (caminho := ext.real(caminho)) is None:
+            continue
         try:
             st = os.stat(caminho, follow_symlinks=False)
         except OSError:
@@ -169,26 +180,28 @@ def repetir_temporarios(con) -> int:
     return n
 
 
-def _proximas(con, em_curso: set, pulados: set) -> list[tuple]:
+def _proximas(con, em_curso: set, pulados: set, fora=()) -> list[tuple]:
     """Tarefas (modo, id, página), dos arquivos mais recentes para os mais antigos.
 
     As páginas escaneadas só entram quando não falta mais nenhum arquivo.
     """
     lidos = {t[1] for t in em_curso if t[0] == "ler"}
+    cond, args = indice.dentro_de(fora)  # pen drives desligados esperam
     linhas = con.execute(
-        "SELECT id FROM arquivos WHERE pendente = 1 ORDER BY modificado DESC LIMIT ?", (200 + len(lidos),)
+        f"SELECT id FROM arquivos WHERE pendente = 1 AND NOT ({cond}) ORDER BY modificado DESC LIMIT ?",
+        (*args, 200 + len(lidos) + len(pulados)),
     ).fetchall()
-    if linhas:
+    if linhas := [r for r in linhas if r[0] not in pulados]:
         return [("ler", r[0], 0) for r in linhas if r[0] not in lidos]
     linhas = con.execute(
-        """SELECT o.id, o.pagina FROM ocr o JOIN arquivos a ON a.id = o.id WHERE o.texto IS NULL
-           ORDER BY a.modificado DESC, o.id, o.pagina"""
+        f"""SELECT o.id, o.pagina FROM ocr o JOIN arquivos a ON a.id = o.id WHERE o.texto IS NULL AND NOT ({cond})
+            ORDER BY a.modificado DESC, o.id, o.pagina""", args
     )
     tarefas = (("ocr", id_, pagina) for id_, pagina in linhas if id_ not in pulados)
     return list(islice((t for t in tarefas if t not in em_curso), 40))
 
 
-def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None, bateria=lambda: False):
+def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None, bateria=lambda: False, ext=None):
     """Lê tudo que está pendente e depois as páginas escaneadas. Na bateria, um arquivo por vez."""
     fila: deque = deque()
     pulados: set[int] = set()  # escaneados fora do ar agora: ficam para a próxima vez
@@ -198,7 +211,7 @@ def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None,
             break
         ocupados = [l for l in leitores if l.tarefa]
         if not fila:
-            fila.extend(_proximas(con, {l.tarefa for l in ocupados}, pulados))
+            fila.extend(_proximas(con, {l.tarefa for l in ocupados}, pulados, ext.fora() if ext else ()))
             if not fila and not ocupados:
                 break
         for l in leitores[:1] if bateria() else leitores:
@@ -207,8 +220,12 @@ def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None,
                 r = con.execute("SELECT caminho FROM arquivos WHERE id = ?", (id_,)).fetchone()
                 if r is None or id_ in pulados:
                     continue
+                caminho = ext.real(r["caminho"]) if ext else r["caminho"]
+                if caminho is None:
+                    pulados.add(id_)
+                    continue
                 extra = pagina if modo == "ocr" else indice.paginas_lidas(con, id_)
-                l.pedir((modo, id_, pagina), (modo, r["caminho"], extra))
+                l.pedir((modo, id_, pagina), (modo, caminho, extra))
                 onde = os.path.dirname(r["caminho"])
         wait([l.canal for l in leitores if l.tarefa], timeout=0.5)
         for l in leitores:
@@ -218,10 +235,13 @@ def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None,
             resposta = l.receber()
             if resposta is None:
                 continue
-            r = con.execute("SELECT nome FROM arquivos WHERE id = ?", (id_,)).fetchone()
+            r = con.execute("SELECT nome, caminho FROM arquivos WHERE id = ?", (id_,)).fetchone()
             if r is None:
                 continue  # saiu do índice enquanto era lido
             leu, dados = resposta[0] == "ok", resposta[1]
+            if not leu and ext and not ext.ligado(r["caminho"]):
+                pulados.add(id_)  # retiraram o pen drive: não é defeito do arquivo, e ele continua na fila
+                continue
             if not leu:
                 registro.anotar("nao_lido", f"arquivo={id_} motivo={dados}" + (f" pagina={pagina}" if pagina else ""))
             if modo == "ocr":
@@ -262,6 +282,7 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
     pai = mp.parent_process()
     con = indice.abrir(Path(pasta_dados) / "indice.db")
     ordens: deque = deque()
+    ext = Externos(con)
 
     def ha_ordem():
         try:
@@ -271,14 +292,19 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
             ordens.append(("sair",))
         if not pai.is_alive():
             ordens.append(("sair",))
+        if ext.vigiar():
+            ext.novidade = False
+            ordens.append(("ligou",))
         return bool(ordens)
 
     ligados: list[dict] = []
 
     def avisar(fase, onde=""):
         lugar = indice.ler_config(con, "lugar")
+        externos = ext.estado()
         try:
-            canal.send({"fase": fase, "pasta": lugar, "onde": onde, "discos": ligados, **indice.resumo(con)})
+            canal.send({"fase": fase, "pasta": lugar, "onde": onde, "discos": ligados + como_discos(externos), "externos": externos,
+                        **indice.resumo(con, ext.fora())})
         except OSError:
             pass
 
@@ -288,13 +314,16 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
     def ler_tudo(aviso):
         while len(leitores) < LEITORES:
             leitores.append(Leitor())
-        processar(con, leitores, ha_ordem, aviso, energia)
+        processar(con, leitores, ha_ordem, aviso, energia, ext)
 
     def nada(onde):
         pass
 
     ordens.append(("lugar", so_pasta) if so_pasta else ("atualizar",))
     pronto, duracao = False, 0.0
+    completo = False  # já percorreu tudo ao menos uma vez
+    ext.vigiar()
+    ext.novidade = False
     espera, desde = REPETIR, time.monotonic()
     try:
         while True:
@@ -303,7 +332,7 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
                 canal.poll(2)
                 if pronto and time.monotonic() - desde >= espera:
                     # Sem barra de progresso: são poucos arquivos, e a pessoa não pediu nada.
-                    if repetir_temporarios(con):
+                    if repetir_temporarios(con, ext):
                         ler_tudo(nada)
                         if not ordens:
                             avisar("pronto")
@@ -312,39 +341,68 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
                     ordens.append(("conferir",))
             pronto = False
             ordem = ordens.popleft()
-            sozinho = ordem[0] == "conferir"  # ninguém pediu: trabalha sem chamar a atenção
+            # Só o pen drive que chegou, sem percorrer o computador de novo.
+            so_externos = completo and ordem[0] in ("ligou", "externo")
+            # Ninguém pediu: trabalha sem chamar a atenção.
+            sozinho = ordem[0] == "conferir" or (so_externos and ordem[0] == "ligou")
             if not sozinho:
                 espera, desde = REPETIR, time.monotonic()
             if ordem[0] == "sair":
                 return
             if ordem[0] == "lugar":
                 indice.gravar_config(con, "lugar", ordem[1])
-            lugar = indice.ler_config(con, "lugar")  # None: o computador inteiro
-            ligados, ausentes = _conferir_discos(con)
-            if not sozinho:
-                avisar("procurando")
-            raizes = [d["raiz"] for d in ligados]
-            ignoradas = pastas_ignoradas(raizes)
-            if lugar:
-                raizes, ausentes = [lugar], []
+            if ordem[0] == "externo":
+                ext.responder(*ordem[1:])
+            if so_externos:
+                alvos = set(ext.a_conferir)
+                raizes, ausentes, so = ext.raizes(alvos), [], [ext.guardar(r) for r in ext.raizes(alvos)]
+                if ordem[0] == "externo" and raizes:
+                    avisar("procurando")
+                else:
+                    r = indice.resumo(con, ext.fora())
+                    avisar("lendo" if r["pendentes"] + r["paginas_faltam"] else "pronto")
+                ignoradas = pastas_ignoradas(raizes)
             else:
-                raizes += meus_lugares()  # fica dentro de uma pasta que não é percorrida
+                completo = False
+                ext.atualizar()
+                ext.novidade = False
+                alvos, so = set(ext.a_conferir), None
+                lugar = indice.ler_config(con, "lugar")  # None: o computador inteiro
+                ligados, ausentes = _conferir_discos(con)
+                if lugar:
+                    lugar = ext.adotar(lugar)
+                if not sozinho:
+                    avisar("procurando")
+                raizes = [d["raiz"] for d in ligados]
+                if lugar:
+                    onde = ext.real(lugar)
+                    raizes, ausentes = [onde] if onde else [], [] if onde else [lugar]
+                else:
+                    raizes += meus_lugares()  # fica dentro de uma pasta que não é percorrida
+                raizes += ext.raizes()
+                ausentes = ausentes + ext.fora()
+                ignoradas = pastas_ignoradas([d["raiz"] for d in ligados] + ext.raizes())
             inicio = time.monotonic()
-            if not varrer(con, raizes, ha_ordem, nada if sozinho else lambda onde: avisar("procurando", onde), ignoradas, ausentes, not sozinho):
-                if not ordens:
+            if (raizes or not so_externos) and not varrer(
+                con, raizes, ha_ordem, nada if sozinho else lambda onde: avisar("procurando", onde), ignoradas, ausentes, not sozinho, ext, so):
+                if not ha_ordem():
                     avisar("pasta_inacessivel")
                     pronto = True  # a conferência automática percebe quando ela voltar
                 continue
-            duracao = time.monotonic() - inicio
-            tempos = {"conferencia": duracao}
-            lidos = indice.resumo(con)["pendentes"]
+            ext.a_conferir -= alvos
+            tempos = {}
+            if not so_externos:
+                completo = True
+                duracao = time.monotonic() - inicio
+                tempos = {"conferencia": duracao}
+            lidos = indice.resumo(con, ext.fora())["pendentes"]
             quieto = sozinho and lidos <= POUCAS
             if not quieto:
                 avisar("lendo")
             inicio = time.monotonic()
             ler_tudo(nada if quieto else lambda onde: avisar("lendo", onde))
             if lidos:
-                tempos |= {"leitura": time.monotonic() - inicio, "lidos": lidos - indice.resumo(con)["pendentes"]}
+                tempos |= {"leitura": time.monotonic() - inicio, "lidos": lidos - indice.resumo(con, ext.fora())["pendentes"]}
             indice.gravar_config(con, "tempos", (indice.ler_config(con, "tempos") or {}) | tempos)
             if not ordens:
                 avisar("pronto")
@@ -362,7 +420,7 @@ class Indexador:
         """Com "so_pasta", a busca começa limitada a uma pasta. Usado nos testes."""
         self._pasta, self._so_pasta = str(pasta_dados), so_pasta
         self.andamento = {
-            "fase": "procurando", "pasta": None, "onde": "", "discos": [],
+            "fase": "procurando", "pasta": None, "onde": "", "discos": [], "externos": [],
             "total": 0, "pendentes": 0, "erros": 0, "escaneados": 0, "paginas": 0, "paginas_faltam": 0,
         }
         self._iniciar()
@@ -388,6 +446,10 @@ class Indexador:
 
     def atualizar(self):
         self._ordem("atualizar")
+
+    def externo(self, id_: str, incluir: bool, nome: str):
+        """Resposta da pessoa sobre um pen drive. Falso tira da busca o que era dele."""
+        self._ordem("externo", id_, incluir, nome)
 
     def conferir(self) -> dict:
         """Chamado de tempos em tempos. Religa o processo se ele tiver caído."""

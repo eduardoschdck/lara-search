@@ -139,6 +139,58 @@ def discos() -> list[dict]:
     return sorted(achados, key=lambda d: (d["raiz"].lower() != sistema.lower(), d["raiz"].lower()))
 
 
+def _ficha_do_volume(k, raiz: str) -> tuple[str, int, str] | None:
+    """(nome, número de série, formato). None se estiver vazio ou bloqueado com senha."""
+    nome, formato = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261)
+    serie = ctypes.c_uint32()
+    if not k.GetVolumeInformationW(ctypes.c_wchar_p(raiz), nome, 261, ctypes.byref(serie), None, None, formato, 261):
+        return None
+    return nome.value, serie.value, formato.value
+
+
+def externos() -> list[dict]:
+    """Pen drives, cartões e HDs externos ligados agora."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.SetErrorMode(1)  # sem a janela "não há disco na unidade"
+    sistema = os.environ.get("SystemDrive", "C:").lower() + "\\"
+    achados = []
+    for volume, lugares in _volumes(k):
+        if not lugares:
+            continue
+        raiz = min(lugares, key=len)
+        if raiz.lower() in (sistema, "a:\\", "b:\\"):
+            continue
+        tipo, barramento = k.GetDriveTypeW(ctypes.c_wchar_p(volume)), _barramento(k, volume)
+        # 2 = removível. HDs externos aparecem como fixos (3), mas ligados por FireWire (4) ou USB (7).
+        if barramento is None or not (tipo == 2 or (tipo == 3 and barramento in (4, 7))):
+            continue
+        ficha = _ficha_do_volume(k, volume)
+        if ficha is None:
+            continue
+        nome, serie, formato = ficha
+        tamanho = ctypes.c_uint64()
+        k.GetDiskFreeSpaceExW(ctypes.c_wchar_p(volume), None, ctypes.byref(tamanho), None)
+        achados.append({
+            # O número de série é do próprio pen drive e só muda se ele for formatado.
+            "id": f"{serie:08X}-{tamanho.value >> 20}" if serie else volume.strip("\\?").replace("\\", ""),
+            "raiz": raiz, "nome": nome or ("Pen drive" if tipo == 2 else "HD externo"), "fat": formato.upper() in ("FAT", "FAT32"),
+        })
+    return sorted(achados, key=lambda d: d["raiz"].lower())
+
+
+def sinal_discos():
+    """Muda quando um disco é ligado ou retirado. Barato, e não acorda HDs que estão em descanso."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.SetErrorMode(1)
+    letras = k.GetLogicalDrives()
+    sinal = [letras]
+    for i in range(2, 26):  # leitores de cartão têm letra mesmo vazios: aí vale o cartão
+        raiz = f"{chr(65 + i)}:\\"
+        if letras >> i & 1 and k.GetDriveTypeW(ctypes.c_wchar_p(raiz)) == 2:
+            sinal.append((raiz, _ficha_do_volume(k, raiz)))
+    return tuple(sinal)
+
+
 def meus_lugares() -> list[str]:
     """Pasta do "Meus lugares" do Google Earth."""
     p = Path.home() / "AppData" / "LocalLow" / "Google" / "GoogleEarth"

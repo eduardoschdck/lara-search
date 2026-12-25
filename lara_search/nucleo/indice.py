@@ -1,6 +1,7 @@
 """Banco do índice (SQLite) e busca."""
 
 import json
+import os
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -160,6 +161,27 @@ def apagar(con, ids):
         con.executemany(f"DELETE FROM {tabela} WHERE id = ?", ids)
 
 
+def dentro_de(pastas, coluna="caminho") -> tuple[str, list[str]]:
+    """Condição para os arquivos destas pastas. Usa o índice da coluna, por isso não é LIKE."""
+    bases = [os.path.join(p, "") for p in pastas]
+    return " OR ".join([f"({coluna} >= ? AND {coluna} < ?)"] * len(bases)) or "0", [x for b in bases for x in (b, b[:-1] + chr(ord(b[-1]) + 1))]
+
+
+def esquecer(con, pasta: str):
+    """Tira do índice tudo desta pasta, sem deixar o texto nas sobras do banco."""
+    cond, args = dentro_de([pasta])
+    ids = [r[0] for r in con.execute(f"SELECT id FROM arquivos WHERE {cond}", args)]
+    if not ids:
+        return
+    con.commit()
+    con.execute("PRAGMA secure_delete = ON")
+    apagar(con, ids)
+    con.execute("INSERT INTO busca (busca) VALUES ('optimize')")
+    con.commit()
+    con.execute("PRAGMA secure_delete = OFF")
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
+
 def paginas_lidas(con, id_) -> dict[int, str]:
     return dict(map(tuple, con.execute("SELECT pagina, texto FROM ocr WHERE id = ? AND texto <> ''", (id_,))))
 
@@ -171,12 +193,16 @@ def gravar_pagina(con, id_, pagina: int, texto: str):
         con.execute("UPDATE arquivos SET pendente = 1 WHERE id = ?", (id_,))
 
 
-def resumo(con) -> dict:
-    ocr = con.execute("SELECT count(*) FROM ocr WHERE texto IS NULL").fetchone()[0]
+def resumo(con, fora=()) -> dict:
+    """"fora" são os pen drives desligados: o que falta ler deles não conta como trabalho por fazer."""
+    dentro, args = dentro_de(fora)
+    ocr = con.execute(
+        f"""SELECT count(*) FROM ocr WHERE texto IS NULL
+            {f'AND id NOT IN (SELECT id FROM arquivos WHERE {dentro})' if fora else ''}""", args).fetchone()[0]
     r = con.execute(
-        """SELECT count(*) total, coalesce(sum(pendente), 0) pendentes,
+        f"""SELECT count(*) total, coalesce(sum(pendente AND NOT ({dentro})), 0) pendentes,
            coalesce(sum(estado = 'erro' AND NOT pendente), 0) erros,
-           coalesce(sum(estado = 'ocr' AND NOT pendente), 0) escaneados FROM arquivos"""
+           coalesce(sum(estado = 'ocr' AND NOT pendente), 0) escaneados FROM arquivos""", args
     ).fetchone()
     paginas = con.execute("SELECT count(*) FROM ocr").fetchone()[0] if ocr else 0
     return dict(r) | {"paginas": paginas, "paginas_faltam": ocr}

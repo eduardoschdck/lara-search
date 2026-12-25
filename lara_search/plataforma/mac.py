@@ -32,6 +32,32 @@ def discos() -> list[dict]:
     return achados
 
 
+def externos() -> list[dict]:
+    """Pen drives, cartões e HDs externos ligados agora."""
+    achados = []
+    for p in sorted(Path("/Volumes").iterdir()):
+        if p.is_symlink() or not p.is_mount():
+            continue
+        r = subprocess.run(["diskutil", "info", "-plist", str(p)], capture_output=True)
+        if r.returncode:
+            continue
+        d = plistlib.loads(r.stdout)
+        if d.get("RemovableMediaOrExternalDevice") and d.get("BusProtocol") != "Disk Image":
+            achados.append({
+                "id": d.get("VolumeUUID") or f"{p.name}-{d.get('TotalSize', 0)}", "raiz": str(p), "nome": p.name,
+                "fat": d.get("FilesystemType") == "msdos",
+            })
+    return achados
+
+
+def sinal_discos():
+    """Muda quando um disco é ligado ou retirado. Barato, para perguntar o tempo todo."""
+    try:
+        return tuple(sorted(os.listdir("/Volumes")))
+    except OSError:
+        return ()
+
+
 def meus_lugares() -> list[str]:
     p = Path.home() / "Library/Application Support/Google Earth"
     return [str(p)] if p.is_dir() else []
