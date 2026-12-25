@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. Feito para quem não é técnico.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: o programa lê todos os discos internos, mostra o progresso e onde está cada arquivo. A versão 0.6.0 acrescentou atualização automática, início com o Windows, "Ver", "Você quis dizer", "Copiar arquivo" e "Preciso de ajuda". Publicada em 2026-12-25; falta o teste em um Windows 11. Falta da etapa 3: pen drives.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: o programa lê todos os discos internos, mostra o progresso e onde está cada arquivo. A versão 0.6.0 acrescentou atualização automática, início com o Windows, "Ver", "Você quis dizer", "Copiar arquivo" e "Preciso de ajuda". Publicada em 2026-12-25; falta o teste em um Windows 11. A versão 0.7.0 acrescenta pen drives e HDs externos, a última parte da etapa 3; falta o teste do desenvolvedor antes de publicar.
 
 ## Como trabalhar neste projeto
 
@@ -37,7 +37,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 
 - A versão fica em `lara_search/__init__.py` e em `pyproject.toml`. Aumentar as duas juntas a cada instalador novo.
 - `empacotar/lara.spec` (PyInstaller) e `empacotar/instalador.iss` (Inno Setup). O `AppId` do instalador nunca muda: é o que permite instalar por cima.
-- `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que atualiza a partir da 0.5.1, instala, busca, abre a janela, confere o início escondido, reinstala por cima e desinstala.
+- `.github/workflows/instalador.yml` roda a cada envio para `main`: testes, programa, instalador e `empacotar/conferir_instalacao.ps1`, que atualiza a partir da 0.6.0, instala, busca, abre a janela, confere o início escondido, reinstala por cima e desinstala.
 - No Mac, o mesmo `lara.spec` cria `dist/Lara Search.app`, só para o desenvolvedor testar. Instalar: copiar para `/Applications`.
 - `LaraSearch --autoteste PASTA RESULTADO.json TERMO...` confere o programa empacotado sem abrir janela e grava só contagens.
 - O instalador não tem assinatura digital: o SmartScreen avisa, e o Controle Inteligente de Aplicativos do Windows 11, se estiver ligado, pode bloquear sem opção de continuar.
@@ -111,14 +111,20 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 
 ### Arquivos
 
-- Por padrão entra o computador inteiro: todos os discos e partições internos, com letra ou montados em pasta (`discos()`). USB fica de fora até a etapa dos pen drives. Rede e discos virtuais (Google Drive) não entram.
+- Por padrão entra o computador inteiro: todos os discos e partições internos, com letra ou montados em pasta (`discos()`). Rede e discos virtuais (Google Drive) não entram.
 - "Onde procurar" permite limitar a uma pasta (config `lugar`; vazio é o computador inteiro). Isso tira o resto do índice.
 - Pastas de sistema, de programas, `AppData` e temporários não são percorridos (`pastas_ignoradas()`).
 - Disco interno que não responde ou some continua no índice.
 - Mudança detectada por tamanho e data de modificação.
 - Motivo temporário (`TEMPORARIOS`: em uso, sumiu, nuvem) não apaga texto, OCR nem vencimentos já guardados. O resultado avisa que pode estar desatualizado, e o indexador tenta de novo sozinho em 5 minutos, dobrando até 1 hora. Os outros motivos apagam o conteúdo antigo.
 - Arquivos do OneDrive que estão só na nuvem não são lidos, pois isso forçaria o download (`so_na_nuvem()`, conferido antes de abrir). O texto já guardado de um arquivo que depois foi para a nuvem é mantido. Contam como "não lidos" no diagnóstico.
-- Pen drive identificado pelo volume, nunca pela letra.
+- Pen drives, cartões e HDs externos (`externos.py`): só entram depois do "Sim" da pessoa, perguntado uma vez para cada um. A resposta e o nome ficam na config `externos`.
+- Identificação: número de série do volume e tamanho no Windows, UUID do volume no Mac. Nunca a letra. No índice, o caminho começa com `*` e essa identificação; `real()` e `guardar()` traduzem. Cópias idênticas ligadas juntas: vale a primeira.
+- Retirar nunca apaga nada do índice: a varredura confere no fim se os mesmos continuam ligados, e o erro de um arquivo de pen drive retirado o deixa na fila.
+- "Tirar da busca" apaga o que é dele com `secure_delete`, para o texto não ficar nas sobras do banco.
+- Em FAT, diferença de data em horas cheias é fuso, e não mudança.
+- "Só em uma pasta" vale para o computador; os pen drives incluídos continuam.
+- O programa só lê, mas o próprio Windows pode anotar em pen drives FAT a data do último acesso.
 - Arquivos apagados do disco saem do índice. Arquivos de pen drive desconectado permanecem.
 
 ### Organização do código
@@ -154,6 +160,6 @@ Instalador, atualização por cima, ícone, avisos do SmartScreen e antivírus; 
 ## Pendências conhecidas
 
 - .doc: testado só com arquivo gerado pelo Mac, sem cabeçalho nem rodapé. Conferir na etapa 2 com arquivos fictícios salvos pelo Word. O mesmo vale para .doc e .xls com senha.
-- Pen drives e HD externo: etapa 3.
+- Pen drives e HDs externos: falta testar com aparelhos de verdade no Windows (aviso ao conectar, "Ejetar", retirar no meio da leitura, leitor de cartão, HD grande). No GitHub Actions, o teste usa um disco virtual.
 - A primeira leitura do computador inteiro ainda não foi medida em um Windows real.
 - Falta conferir em um Windows 11 real: "Abrir", "Mostrar na pasta", avisos do SmartScreen, antivírus e aparência da tela. O GitHub Actions usa Windows Server.

@@ -20,6 +20,7 @@ def executar(args: list[str]) -> int:
     banco = dados / "indice.db"
     con = indice.abrir(banco)
     antes = indice.resumo(con)["total"]
+    indice.gravar_config(con, "tempos", {})  # para contar só o que for lido agora
     con.close()
     ix = Indexador(dados, docs)
     try:
