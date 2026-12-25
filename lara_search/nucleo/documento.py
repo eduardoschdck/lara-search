@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from . import vencimentos
 from .normalizar import PREFIXO_MATRICULA, dobrar, limpar, marcas_matricula, separar
 
-VERSAO_LEITOR = 2
+VERSAO_LEITOR = 3
 MAX_LETRAS = 20_000_000  # acima disso o arquivo é lido em parte
 
 

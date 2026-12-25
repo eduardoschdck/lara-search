@@ -52,18 +52,27 @@ def dobrar(texto: str) -> str:
 _PONTO = r"(?:\s?\.\s?|[ ]{0,2})"
 _TRACO = r"(?:\s?[-./]\s?|[ ]{0,2})"
 _BARRA = r"(?:\s?/\s?|[ ]{0,2})"
-_TERMOS = re.compile(
-    rf"""
-    (?P<rotulo>(?:cpf|cnpj|cgc|matricula|matr|mat)(?=\d))
-  | (?P<cnpj>[0-9a-z]{{2}}{_PONTO}[0-9a-z]{{3}}{_PONTO}[0-9a-z]{{3}}{_BARRA}[0-9a-z]{{4}}{_TRACO}\d{{2}}(?![0-9a-z]))
-  | (?P<cpf>\d{{3}}{_PONTO}\d{{3}}{_PONTO}\d{{3}}{_TRACO}\d{{2}}(?![0-9a-z])(?!\.\d))
-  | (?P<rg>\d{{1,2}}\.\d{{3}}\.\d{{3}}-[\dx](?![0-9a-z]))
-  | (?P<valor>(?:\d{{1,3}}(?:\.\d{{3}})+|\d{{3,}}),\d{{2}}(?!\d)(?!\.\d))
-  | (?P<milhar>\d{{1,3}}(?:\.\d{{3}})+(?!\d)(?!\.\d))
-  | (?P<palavra>[0-9a-z]+)
-    """,
-    re.VERBOSE,
+_ROTULO = r"(?P<rotulo>(?:cpf|cnpj|cgc|matricula|matr|mat)(?=\d))"
+_CNPJ = (
+    rf"(?P<cnpj>[0-9a-z]{{2}}{_PONTO}[0-9a-z]{{3}}{_PONTO}[0-9a-z]{{3}}{_BARRA}[0-9a-z]{{4}}{_TRACO}\d{{2}}(?![0-9a-z]))"
 )
+_CPF = rf"(?P<cpf>\d{{3}}{_PONTO}\d{{3}}{_PONTO}\d{{3}}{_TRACO}\d{{2}}(?![0-9a-z])(?!\.\d))"
+_COMUNS = r"""(?P<rg>\d{1,2}\.\d{3}\.\d{3}-[\dx](?![0-9a-z]))
+  | (?P<valor>(?:\d{1,3}(?:\.\d{3})+|\d{3,}),\d{2}(?!\d)(?!\.\d))
+  | (?P<milhar>\d{1,3}(?:\.\d{3})+(?!\d)(?!\.\d))
+  | (?P<palavra>[0-9a-z]+)"""
+
+
+def _juntar_padroes(*padroes):
+    return re.compile("|".join(padroes), re.VERBOSE)
+
+
+# Quando o que parecia CNPJ ou CPF não é, o mesmo lugar é lido pelo padrão seguinte.
+_TERMOS = _juntar_padroes(_ROTULO, _CNPJ, _CPF, _COMUNS)
+_SEM_CNPJ = _juntar_padroes(_ROTULO, _CPF, _COMUNS)
+_SEM_DOCUMENTO = _juntar_padroes(_ROTULO, _COMUNS)
+# Escrito com a pontuação própria de CNPJ (11.222.333/0001-81) ou de CPF (123.456.789-09).
+_PONTUADO = re.compile(r"\w+\s?\.\s?\w+\s?\.\s?\w+(?:\s?/\s?\w+\s?[-./]\s?|\s?[-.]\s?)\d\d")
 _PALAVRA = re.compile(r"[0-9a-z]+")
 _NAO_ALFANUM = re.compile(r"[^0-9a-z]+")
 
@@ -93,6 +102,24 @@ def cnpj_valido(d: str) -> bool:
     return True
 
 
+def _parece_documento(grupo: str, trecho: str, junto: str) -> bool:
+    """Texto comum também cai no formato: "no mês dez/2024 15", "10 123.456/2024 12"."""
+    if junto == trecho or _PONTUADO.fullmatch(trecho):
+        return True
+    if grupo == "cpf":
+        return cpf_valido(junto) or not any(c in trecho for c in "./-")
+    if junto.isdigit():
+        return cnpj_valido(junto) or not any(c in trecho for c in "./-")
+    return any(c.isdigit() for c in junto[:8]) and cnpj_valido(junto)
+
+
+def _simples(m: re.Match) -> str:
+    if m.lastgroup == "valor":
+        # Dinheiro não pode se confundir com matrícula: 12.345,00 vira "12345v00".
+        return m.group().replace(".", "").replace(",", "v")
+    return _NAO_ALFANUM.sub("", m.group())
+
+
 def separar(dobrado: str) -> tuple[list[Termo], list[str]]:
     """Devolve os termos na ordem do texto e termos extras (sem posição)."""
     termos: list[Termo] = []
@@ -100,38 +127,23 @@ def separar(dobrado: str) -> tuple[list[Termo], list[str]]:
     junta = termos.append
     pos = 0
     while m := _TERMOS.search(dobrado, pos):
-        grupo = m.lastgroup
+        if m.lastgroup == "cnpj" and not _parece_documento("cnpj", m.group(), _simples(m)):
+            m = _SEM_CNPJ.match(dobrado, m.start())
+        if m.lastgroup == "cpf" and not _parece_documento("cpf", m.group(), _simples(m)):
+            m = _SEM_DOCUMENTO.match(dobrado, m.start())
         ini, pos = m.span()
-        trecho = m.group()
-        if grupo == "palavra":
-            junta(Termo(trecho, ini, pos))
-        elif grupo == "rotulo":
+        texto = _simples(m)
+        if m.lastgroup == "rotulo":
             inteiro = _PALAVRA.match(dobrado, ini)
             if cnpj_valido(inteiro.group()):  # CNPJ alfanumérico que começa com "MAT", por exemplo
                 pos = inteiro.end()
-                trecho = inteiro.group()
-            junta(Termo(trecho, ini, pos))
-        elif grupo == "valor":
-            # Dinheiro não pode se confundir com matrícula: 12.345,00 vira "12345v00".
-            junta(Termo(trecho.replace(".", "").replace(",", "v"), ini, pos))
-        elif grupo in ("rg", "milhar"):
-            junta(Termo(_NAO_ALFANUM.sub("", trecho), ini, pos))
-        else:
-            junto = _NAO_ALFANUM.sub("", trecho)
-            pontuado = any(c in trecho for c in "./-")
-            if grupo == "cnpj" and not junto.isdigit() and junto != trecho:
-                aceita = "/" in trecho or trecho.count(".") >= 2 or (
-                    any(c.isdigit() for c in junto[:12]) and cnpj_valido(junto)
-                )
-            else:
-                aceita = True
-            if aceita:
-                junta(Termo(junto, ini, pos))
-                if not pontuado and junto != trecho:
-                    extras.extend(_PALAVRA.findall(trecho))
-            else:
-                for p in _PALAVRA.finditer(dobrado, ini, pos):
-                    junta(Termo(p.group(), p.start(), p.end()))
+                texto = inteiro.group()
+        elif m.lastgroup in ("cnpj", "cpf"):
+            trecho = m.group()
+            if texto != trecho and not (texto.isdigit() and _PONTUADO.fullmatch(trecho)):
+                # Pode ser coincidência: os pedaços também continuam encontráveis.
+                extras.extend(map(_simples, _SEM_DOCUMENTO.finditer(trecho)))
+        junta(Termo(texto, ini, pos))
     return termos, extras
 
 
