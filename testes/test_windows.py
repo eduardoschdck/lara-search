@@ -139,3 +139,34 @@ def test_sem_programa_de_mapas_nao_pergunta(tmp_path):
 
     (tmp_path / "a.kml").write_text("<kml/>")
     assert abrir_mapa(str(tmp_path / "a.kml")) is False
+
+
+def test_iniciar_com_o_windows(monkeypatch):
+    import winreg
+
+    from lara_search.plataforma import windows
+
+    base = r"Software\LaraSearchTeste"
+    monkeypatch.setattr(windows, "_INICIO", base + r"\Run")
+    monkeypatch.setattr(windows, "_INICIO_APROVADO", base + r"\Aprovado")
+    try:
+        assert not windows.inicia_junto() and windows.definir_inicio(False)  # desligar o que não existe não é erro
+        assert windows.definir_inicio(True) and windows.inicia_junto()
+        assert windows._ler_registro(base + r"\Run").endswith('.exe" --escondido')
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\Aprovado") as k:  # desligado no Gerenciador de Tarefas
+            winreg.SetValueEx(k, "LaraSearch", 0, winreg.REG_BINARY, b"\x03" + bytes(11))
+        assert not windows.inicia_junto()
+        assert windows.definir_inicio(True) and windows.inicia_junto()
+        assert windows.definir_inicio(False) and not windows.inicia_junto()
+    finally:
+        for nome in (r"\Run", r"\Aprovado", ""):
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, base + nome)
+            except OSError:
+                pass
+
+
+def test_bateria():
+    from lara_search.plataforma import na_bateria
+
+    assert na_bateria() in (True, False)

@@ -26,6 +26,18 @@ function Autoteste {
 uv run python -m testes.gerar_ficticios $docs
 if ($LASTEXITCODE) { throw 'Não criou os arquivos fictícios' }
 
+# Primeiro a 0.5.1, para conferir que atualizar não perde nem relê nada.
+$antigo = "$env:RUNNER_TEMP\antigo.exe"
+Invoke-WebRequest 'https://github.com/eduardoschdck/lara-search/releases/download/v0.5.1/LaraSearch-0.5.1-Windows.exe' -OutFile $antigo
+Rodar $antigo '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+$r = Autoteste
+Conferir ($r.versao -eq '0.5.1' -and $r.total -eq 27) 'a 0.5.1 montou o índice'
+Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+$r = Autoteste
+Conferir ($r.versao -ne '0.5.1' -and $r.total_antes -eq 27 -and $r.lidos -eq 0) 'atualizar a partir da 0.5.1 preserva o índice e não relê nada'
+Conferir (($r.buscas -join ',') -eq '8,7,6' -and $r.paginas_faltam -eq 0) 'o texto dos escaneados continua lá'
+Remove-Item $dados -Recurse -Force  # daqui em diante, como em um computador novo
+
 Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 Conferir (Test-Path $exe) 'programa instalado na pasta do usuário'
 Conferir (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Lara Search.lnk") 'ícone na área de trabalho'
@@ -42,6 +54,9 @@ Conferir (-not ($donos | Where-Object { $_ -notin @($eu, 'S-1-5-18') })) 'índic
 $registro = Get-Content "$dados\registro.txt" -Raw
 Conferir ($registro -match 'motivo=senha' -and $registro -notmatch 'docx|Jo.o|123456') 'registro sem dados pessoais'
 
+# A pergunta sobre abrir sozinho ficaria esperando um clique.
+Set-Content "$dados\preferencias.json" '{"perguntou_inicio": true, "explicou_x": true}' -Encoding ascii
+
 # Abre a janela de verdade.
 $p = Start-Process $exe -PassThru
 $titulo = ''
@@ -52,11 +67,32 @@ Conferir ($p.WaitForExit(30000)) 'janela fecha'
 Start-Sleep 2
 Conferir (-not (Get-Process LaraSearch -ErrorAction Ignore)) 'nenhum processo ficou para trás'
 
+# Com "Iniciar com o Windows": começa escondido, aparece ao clicar no ícone e o X só esconde.
+function Titulo($p) { $p.Refresh(); $p.MainWindowTitle }
+function Esperar($condicao) { foreach ($i in 1..60) { if (& $condicao) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path $run)) { $null = New-Item $run -Force }
+Set-ItemProperty $run 'LaraSearch' "`"$exe`" --escondido"
+$p = Start-Process $exe -ArgumentList '--escondido' -PassThru
+$null = $p.Handle
+Start-Sleep 8
+Conferir (-not $p.HasExited -and -not (Titulo $p)) 'começa escondido'
+Rodar $exe '--abrir'
+Conferir (Esperar { (Titulo $p) -eq 'Lara Search' }) 'abrir de novo mostra a janela que estava escondida'
+$null = $p.CloseMainWindow()
+Conferir (Esperar { -not (Titulo $p) }) 'o X esconde a janela'
+Start-Sleep 2
+Conferir (-not $p.HasExited) 'e o programa continua aberto'
+Stop-Process $p -Force
+Conferir (Esperar { -not (Get-Process LaraSearch -ErrorAction Ignore) }) 'encerrado à força, não deixa processos para trás'
+
 Rodar $instalador '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $r = Autoteste
 Conferir ($r.total_antes -eq 27) 'instalar por cima preserva o índice'
+Conferir ((Get-ItemProperty $run).LaraSearch) 'instalar por cima mantém o início com o Windows'
 
 Rodar "$env:LOCALAPPDATA\Programs\Lara Search\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 foreach ($i in 1..20) { if (-not (Test-Path $exe)) { break }; Start-Sleep 1 }
 Conferir (-not (Test-Path $exe)) 'desinstala'
+Conferir (Esperar { -not (Get-ItemProperty $run).LaraSearch }) 'desinstalar tira o início com o Windows'
 Conferir (Test-Path "$dados\indice.db") 'desinstalar sem perguntar preserva o índice'

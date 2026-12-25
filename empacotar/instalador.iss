@@ -30,6 +30,11 @@ WizardStyle=modern
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
+[Messages]
+; O programa pode estar aberto sem janela, só com o ícone perto do relógio.
+ptbr.SetupAppRunningError=O Lara Search está aberto.%n%nSe a janela não aparece, clique no ícone dele perto do relógio e escolha "Fechar de verdade". Depois clique em OK para continuar.
+ptbr.UninstallAppRunningError=O Lara Search está aberto.%n%nSe a janela não aparece, clique no ícone dele perto do relógio e escolha "Fechar de verdade". Depois clique em OK para continuar.
+
 [InstallDelete]
 ; Tira os arquivos da versão anterior. O índice e as configurações ficam em outra pasta.
 Type: filesandordirs; Name: "{app}\_internal"
@@ -51,6 +56,9 @@ var
 begin
   if Etapa = usPostUninstall then
   begin
+    { Não tenta mais abrir junto com o Windows. }
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'LaraSearch');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'LaraSearch');
     Pasta := ExpandConstant('{localappdata}\Lara Search');
     if DirExists(Pasta) then
       if SuppressibleMsgBox('Apagar também o índice de busca e as configurações?' + #13#10#13#10 +

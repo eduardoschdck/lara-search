@@ -2,6 +2,7 @@
 
 import multiprocessing
 import sys
+import time
 from pathlib import Path
 
 
@@ -17,10 +18,11 @@ def principal():
 
     from .nucleo import indice, registro
     from .nucleo.indexador import Indexador
-    from .plataforma import pasta_dados, preparar_programa
+    from .plataforma import pasta_dados, permitir_frente, preparar_programa
     from .tela.estilo import aplicar
-    from .tela.janela import Janela
+    from .tela.janela import PEDIDO_MOSTRAR, Janela
 
+    escondido = "--escondido" in sys.argv[1:]  # iniciado junto com o Windows
     pasta = pasta_dados()
     registro.configurar(pasta)
     preparar_programa()
@@ -35,16 +37,32 @@ def principal():
 
     trava = QLockFile(str(pasta / "aberto.lock"))
     trava.setStaleLockTime(0)
+    pedido = pasta / PEDIDO_MOSTRAR
     if not trava.tryLock(200):
+        if escondido:
+            return 0
+        # Pede à janela que já existe para aparecer.
+        permitir_frente()
+        try:
+            pedido.touch()
+            for _ in range(50):
+                time.sleep(0.1)
+                if not pedido.exists():
+                    return 0
+        except OSError:
+            pass
         caixa = QMessageBox(QMessageBox.Icon.Information, "Lara Search", "O Lara Search já está aberto.")
         caixa.addButton("Entendi", QMessageBox.ButtonRole.AcceptRole)
         caixa.exec()
         return 0
 
+    pedido.unlink(missing_ok=True)
     banco = pasta / "indice.db"
     indice.abrir(banco).close()
-    janela = Janela(banco, Indexador(pasta))
-    janela.show()
+    janela = Janela(banco, Indexador(pasta), escondido)
+    app.commitDataRequest.connect(lambda _: setattr(janela, "_de_verdade", True))  # o computador está desligando
+    if not escondido:
+        janela.show()
     return app.exec()
 
 

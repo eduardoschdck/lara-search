@@ -20,12 +20,14 @@ from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
 from . import textos
 from .ajuda import JanelaAjuda
 from .balao import Balao
+from .bandeja import Bandeja
 from .cartao import Cartao
 from .ficha import JanelaFicha
 from .ver import JanelaVer
 from .vencimentos import PERIODOS, JanelaVencimentos, intervalo
 
 POR_VEZ = 30
+PEDIDO_MOSTRAR = "mostrar"  # arquivo vazio criado por quem tenta abrir o programa de novo
 
 
 class _UmaLinha(QLabel):
@@ -125,8 +127,9 @@ class Janela(QMainWindow):
     _pedir_ficha = Signal(object)
     _pedir_visao = Signal(object, object)
 
-    def __init__(self, banco, indexador):
+    def __init__(self, banco, indexador, escondido=False):
         super().__init__()
+        self._de_verdade = False  # pediu para fechar o programa, e não só a janela
         self._banco, self._indexador = banco, indexador
         self._pedido = self._mostrados = 0
         self._ultima = None
@@ -134,6 +137,7 @@ class Janela(QMainWindow):
         self._avisar_fim = False  # houve leitura desde o último aviso de conclusão
         self.setWindowTitle("Lara Search")
         self.resize(980, 760)
+        self.bandeja = Bandeja(self, Path(banco).parent, escondido)
         self.setMinimumSize(720, 520)
         self._montar()
 
@@ -285,7 +289,13 @@ class Janela(QMainWindow):
         menu = QMenu(mais)
         self.atualizar = menu.addAction("Atualizar agora", self._atualizar_agora)
         self.nao_lidos = menu.addAction("Arquivos não lidos", self._mostrar_nao_lidos)
+        self.inicio = menu.addAction("Iniciar com o Windows")
+        self.inicio.setCheckable(True)
+        self.inicio.triggered.connect(self.bandeja.mudar)
         menu.addAction("Preciso de ajuda", self._ajuda)
+        self.fechar_mesmo = menu.addAction("Fechar de verdade", self.fechar_de_verdade)
+        menu.aboutToShow.connect(self._ajustar_mais)
+        self._ajustar_mais()
         mais.setMenu(menu)
         for w in (escolher, mais):
             r.addWidget(w)
@@ -592,7 +602,30 @@ class Janela(QMainWindow):
 
     # ---------- rodapé ----------
 
+    def _ajustar_mais(self):
+        self.inicio.setVisible(self.bandeja.disponivel)
+        self.inicio.setChecked(self.bandeja.ligada)
+        self.fechar_mesmo.setVisible(self.bandeja.ativa)
+
+    def mostrar_janela(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def showEvent(self, evento):
+        super().showEvent(evento)
+        QTimer.singleShot(300, self, self.bandeja.perguntar)
+
+    def fechar_de_verdade(self):
+        self._de_verdade = True
+        self.close()
+
     def _andamento(self):
+        pedido = Path(self._banco).parent / PEDIDO_MOSTRAR
+        if pedido.exists():  # clicaram no ícone com o programa já aberto
+            pedido.unlink(missing_ok=True)
+            self.mostrar_janela()
         a = self._estado_atual = self._indexador.conferir()
         self.estado.mostrar(textos.rodape(a))
         self.onde.mostrar(textos.onde_procura(a))
@@ -691,6 +724,13 @@ class Janela(QMainWindow):
         d.deleteLater()
 
     def closeEvent(self, evento):
+        if not self._de_verdade and self.bandeja.ativa and self.bandeja.pode_esconder():
+            evento.ignore()
+            if self._janela_ver is not None:
+                self._janela_ver.close()
+            self.hide()
+            return
+        self._de_verdade = True
         self._relogio.stop()
         if self._janela_ver is not None:
             self._janela_ver.close()
@@ -701,3 +741,6 @@ class Janela(QMainWindow):
         self._linha.wait(5000)
         self._indexador.encerrar()
         super().closeEvent(evento)
+        if self.bandeja.ativa:
+            self.bandeja.esconder_icone()
+            QApplication.quit()

@@ -33,7 +33,7 @@ def executar(args: list[str]) -> int:
         r = {
             "versao": VERSAO, "sqlite": sqlite3.sqlite_version, "fase": ix.andamento["fase"], "total_antes": antes,
             **indice.resumo(con), "buscas": [indice.buscar(con, t)[0] for t in termos],
-            "vencimentos": len(indice.vencimentos(con)),
+            "vencimentos": len(indice.vencimentos(con)), "lidos": (indice.ler_config(con, "tempos") or {}).get("lidos", 0),
         }
         con.close()
     finally:

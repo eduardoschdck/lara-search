@@ -62,3 +62,26 @@ def mostrar_na_pasta(caminho: str) -> bool:
 
 def preparar_programa():
     pass
+
+
+def permitir_frente():
+    pass
+
+
+def na_bateria() -> bool:
+    try:
+        return "Battery Power" in subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def pode_iniciar_junto() -> bool:
+    return False
+
+
+def inicia_junto() -> bool:
+    return False
+
+
+def definir_inicio(ligar: bool) -> bool:
+    return False

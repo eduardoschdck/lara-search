@@ -4,10 +4,15 @@ import ctypes
 import os
 import struct
 import subprocess
+import sys
+import winreg
 from pathlib import Path
 
 _SEM_JANELA = 0x08000000
 _mutex = None
+_INICIO = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_INICIO_APROVADO = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+_NOME_INICIO = "LaraSearch"  # o desinstalador apaga este mesmo nome
 
 
 def pasta_dados() -> Path:
@@ -192,3 +197,50 @@ def abrir_arquivo(caminho: str) -> bool:
 def mostrar_na_pasta(caminho: str) -> bool:
     subprocess.Popen(f'explorer /select,"{os.path.normpath(caminho)}"')
     return True
+
+
+def permitir_frente():
+    """Quem foi clicado agora deixa a janela que já existia vir para a frente."""
+    ctypes.WinDLL("user32").AllowSetForegroundWindow(ctypes.c_uint32(0xFFFFFFFF))
+
+
+def na_bateria() -> bool:
+    estado = ctypes.create_string_buffer(12)
+    # Primeiro byte: 0 = bateria, 1 = tomada, 255 = não se sabe.
+    return bool(ctypes.WinDLL("kernel32").GetSystemPowerStatus(estado)) and estado.raw[0] == 0
+
+
+def pode_iniciar_junto() -> bool:
+    return bool(getattr(sys, "frozen", False))  # só o programa instalado
+
+
+def _ler_registro(chave: str):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, chave) as k:
+            return winreg.QueryValueEx(k, _NOME_INICIO)[0]
+    except OSError:
+        return None
+
+
+def inicia_junto() -> bool:
+    if not _ler_registro(_INICIO):
+        return False
+    aprovado = _ler_registro(_INICIO_APROVADO)
+    # Ímpar: a pessoa desligou no Gerenciador de Tarefas ou nas Configurações.
+    return not (isinstance(aprovado, bytes) and aprovado and aprovado[0] & 1)
+
+
+def definir_inicio(ligar: bool) -> bool:
+    try:
+        if ligar:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _INICIO) as k:
+                winreg.SetValueEx(k, _NOME_INICIO, 0, winreg.REG_SZ, f'"{sys.executable}" --escondido')
+        for chave in (_INICIO_APROVADO,) if ligar else (_INICIO, _INICIO_APROVADO):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, chave, 0, winreg.KEY_SET_VALUE) as k:
+                    winreg.DeleteValue(k, _NOME_INICIO)
+            except FileNotFoundError:
+                pass
+        return True
+    except OSError:
+        return False

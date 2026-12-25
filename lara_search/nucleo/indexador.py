@@ -12,7 +12,7 @@ from itertools import islice
 from multiprocessing.connection import wait
 from pathlib import Path
 
-from ..plataforma import discos, meus_lugares, pastas_ignoradas, so_na_nuvem
+from ..plataforma import discos, meus_lugares, na_bateria, pastas_ignoradas, so_na_nuvem
 from . import indice, registro
 from .documento import VERSAO_LEITOR
 from .leitor import Leitor
@@ -21,6 +21,25 @@ LEITORES = max(1, min(4, (os.cpu_count() or 2) // 2))
 INTERVALO = 0.7  # segundos entre um aviso e outro para a tela
 REPETIR = 300.0  # segundos até tentar de novo os arquivos em uso; dobra a cada vez
 REPETIR_MAX = 3600.0
+CONFERIR_MIN, CONFERIR_MAX = 300.0, 7200.0  # segundos entre uma conferência automática e outra
+POUCAS = 50  # até tantas mudanças, a conferência automática não mostra barra de progresso
+
+
+def intervalo(duracao: float, bateria: bool) -> float:
+    """Conferir ocupa no máximo uns 5% do tempo, e bem menos na bateria."""
+    return min(CONFERIR_MAX, max(CONFERIR_MIN, 20 * duracao) * (4 if bateria else 1))
+
+
+class _Energia:
+    """Pergunta ao sistema no máximo a cada 15 segundos."""
+
+    def __init__(self):
+        self._quando, self._bateria = -100.0, False
+
+    def __call__(self) -> bool:
+        if time.monotonic() - self._quando > 15:
+            self._quando, self._bateria = time.monotonic(), na_bateria()
+        return self._bateria
 
 
 def _listar(raizes: list[str], falhas: list[str], ignoradas, entrar):
@@ -59,10 +78,11 @@ def _listar(raizes: list[str], falhas: list[str], ignoradas, entrar):
             falhas.append(pasta)
 
 
-def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde: None, ignoradas=((), ()), ausentes=()) -> bool:
+def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde: None, ignoradas=((), ()), ausentes=(), repetir=True) -> bool:
     """Compara os discos com o índice e marca só o que mudou. Devolve False se não terminou.
 
     "ausentes" são discos já conhecidos que não estão ligados agora: o que é deles fica no índice.
+    Com "repetir" falso, os arquivos em uso esperam a vez deles em repetir_temporarios().
     """
     falhas = [r for r in raizes if not os.path.isdir(r)]
     if len(falhas) == len(raizes):
@@ -102,7 +122,7 @@ def varrer(con, raizes: list[str], deve_parar=lambda: False, avisar=lambda onde:
         id_, tamanho, modificado, versao, motivo, pendente = antigo
         mudou = (tamanho, modificado) != (st.st_size, st.st_mtime)
         # Quem está só na nuvem não é relido à toa: perderia o texto que já foi guardado.
-        reler = not so_na_nuvem(st) and (versao != VERSAO_LEITOR or motivo in indice.TEMPORARIOS)
+        reler = not so_na_nuvem(st) and (versao != VERSAO_LEITOR or (repetir and motivo in indice.TEMPORARIOS))
         if mudou or (not pendente and reler):
             _por_na_fila(con, id_, st, mudou)
     if parou:
@@ -168,8 +188,8 @@ def _proximas(con, em_curso: set, pulados: set) -> list[tuple]:
     return list(islice((t for t in tarefas if t not in em_curso), 40))
 
 
-def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None):
-    """Lê tudo que está pendente e depois as páginas escaneadas."""
+def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None, bateria=lambda: False):
+    """Lê tudo que está pendente e depois as páginas escaneadas. Na bateria, um arquivo por vez."""
     fila: deque = deque()
     pulados: set[int] = set()  # escaneados fora do ar agora: ficam para a próxima vez
     ultimo, onde = 0.0, ""
@@ -181,7 +201,7 @@ def processar(con, leitores, deve_parar=lambda: False, avisar=lambda onde: None)
             fila.extend(_proximas(con, {l.tarefa for l in ocupados}, pulados))
             if not fila and not ocupados:
                 break
-        for l in leitores:
+        for l in leitores[:1] if bateria() else leitores:
             while not l.tarefa and fila:
                 modo, id_, pagina = fila.popleft()
                 r = con.execute("SELECT caminho FROM arquivos WHERE id = ?", (id_,)).fetchone()
@@ -263,29 +283,46 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
             pass
 
     leitores: list[Leitor] = []
+    energia = _Energia()
+
+    def ler_tudo(aviso):
+        while len(leitores) < LEITORES:
+            leitores.append(Leitor())
+        processar(con, leitores, ha_ordem, aviso, energia)
+
+    def nada(onde):
+        pass
+
     ordens.append(("lugar", so_pasta) if so_pasta else ("atualizar",))
-    pronto = False
+    pronto, duracao = False, 0.0
+    espera, desde = REPETIR, time.monotonic()
     try:
         while True:
-            espera, desde = REPETIR, time.monotonic()
+            terminou = time.monotonic()
             while not ha_ordem():
                 canal.poll(2)
                 if pronto and time.monotonic() - desde >= espera:
                     # Sem barra de progresso: são poucos arquivos, e a pessoa não pediu nada.
                     if repetir_temporarios(con):
-                        processar(con, leitores, ha_ordem)
+                        ler_tudo(nada)
                         if not ordens:
                             avisar("pronto")
                     espera, desde = min(espera * 2, REPETIR_MAX), time.monotonic()
+                if pronto and time.monotonic() - terminou >= intervalo(duracao, energia()):
+                    ordens.append(("conferir",))
             pronto = False
             ordem = ordens.popleft()
+            sozinho = ordem[0] == "conferir"  # ninguém pediu: trabalha sem chamar a atenção
+            if not sozinho:
+                espera, desde = REPETIR, time.monotonic()
             if ordem[0] == "sair":
                 return
             if ordem[0] == "lugar":
                 indice.gravar_config(con, "lugar", ordem[1])
             lugar = indice.ler_config(con, "lugar")  # None: o computador inteiro
             ligados, ausentes = _conferir_discos(con)
-            avisar("procurando")
+            if not sozinho:
+                avisar("procurando")
             raizes = [d["raiz"] for d in ligados]
             ignoradas = pastas_ignoradas(raizes)
             if lugar:
@@ -293,17 +330,19 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
             else:
                 raizes += meus_lugares()  # fica dentro de uma pasta que não é percorrida
             inicio = time.monotonic()
-            if not varrer(con, raizes, ha_ordem, lambda onde: avisar("procurando", onde), ignoradas, ausentes):
+            if not varrer(con, raizes, ha_ordem, nada if sozinho else lambda onde: avisar("procurando", onde), ignoradas, ausentes, not sozinho):
                 if not ordens:
                     avisar("pasta_inacessivel")
+                    pronto = True  # a conferência automática percebe quando ela voltar
                 continue
-            tempos = {"conferencia": time.monotonic() - inicio}
+            duracao = time.monotonic() - inicio
+            tempos = {"conferencia": duracao}
             lidos = indice.resumo(con)["pendentes"]
-            avisar("lendo")
-            while len(leitores) < LEITORES:
-                leitores.append(Leitor())
+            quieto = sozinho and lidos <= POUCAS
+            if not quieto:
+                avisar("lendo")
             inicio = time.monotonic()
-            processar(con, leitores, ha_ordem, lambda onde: avisar("lendo", onde))
+            ler_tudo(nada if quieto else lambda onde: avisar("lendo", onde))
             if lidos:
                 tempos |= {"leitura": time.monotonic() - inicio, "lidos": lidos - indice.resumo(con)["pendentes"]}
             indice.gravar_config(con, "tempos", (indice.ler_config(con, "tempos") or {}) | tempos)

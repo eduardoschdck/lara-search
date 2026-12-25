@@ -387,3 +387,73 @@ def test_processo_tenta_de_novo_sem_ninguem_pedir(tmp_path, monkeypatch):
     indexador._rodar(str(dados), Canal(), str(docs))
     registro._arquivo = None
     assert prontos[0] == 1 and prontos[-1] == 0
+
+
+def test_intervalo_acompanha_o_computador():
+    from lara_search.nucleo.indexador import intervalo
+
+    assert intervalo(0.3, False) == 300  # computador rápido: a cada 5 minutos
+    assert intervalo(60, False) == 1200  # conferir leva 1 minuto: a cada 20
+    assert intervalo(3600, False) == 7200  # nunca mais que 2 horas
+    assert intervalo(0.3, True) == 1200 and intervalo(60, True) == 4800 and intervalo(3600, True) == 7200
+
+
+def test_na_bateria_le_um_por_vez(con, tmp_path):
+    from lara_search.nucleo.indexador import processar
+
+    class Falso:
+        tarefa = None
+        pedidos = 0
+
+        def pedir(self, *a):
+            raise AssertionError("este leitor deveria descansar")
+
+    for i in range(3):
+        word(tmp_path / f"{i}.docx", ["Anacleto"])
+    varrer(con, [str(tmp_path)])
+    leitor = Leitor()
+    try:
+        processar(con, [leitor, Falso()], bateria=lambda: True)
+    finally:
+        leitor.encerrar()
+    assert buscar(con, "anacleto")[0] == 3
+
+
+@pytest.mark.parametrize("poucas, com_barra", [(50, False), (0, True)])
+def test_confere_sozinho(tmp_path, monkeypatch, poucas, com_barra):
+    from types import SimpleNamespace
+
+    from lara_search.nucleo import indexador
+
+    docs, dados = tmp_path / "docs", tmp_path / "dados"
+    docs.mkdir()
+    dados.mkdir()
+    word(docs / "a.docx", ["Anacleto"])
+    monkeypatch.setattr(indexador, "intervalo", lambda duracao, bateria: 0)
+    monkeypatch.setattr(indexador, "POUCAS", poucas)
+    monkeypatch.setattr("lara_search.plataforma.baixa_prioridade", lambda: None)
+    monkeypatch.setattr(indexador.mp, "parent_process", lambda: SimpleNamespace(is_alive=lambda: True))
+    vistos = []
+
+    class Canal:
+        saiu = False
+        fim = time.time() + 30
+
+        def send(self, a):
+            if a["fase"] == "pronto" and a["total"] == 1 and not (docs / "b.docx").exists():
+                vistos.clear()
+                word(docs / "b.docx", ["Bernardino"])
+            vistos.append((a["fase"], a["total"]))
+
+        def poll(self, tempo=0):
+            return not self.saiu and (("pronto", 2) in vistos or time.time() > self.fim)
+
+        def recv(self):
+            self.saiu = True
+            return ("sair",)
+
+    indexador._rodar(str(dados), Canal(), str(docs))
+    registro._arquivo = None
+    assert vistos[-1] == ("pronto", 2)
+    assert "procurando" not in {f for f, _ in vistos}
+    assert ("lendo" in {f for f, _ in vistos}) == com_barra
