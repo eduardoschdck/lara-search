@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..nucleo import ficha, indice, mapas, registro, sugestao
+from ..nucleo import ficha, indice, mapas, registro, sugestao, visao
 from ..nucleo.consulta import incompleto, interpretar
 from ..nucleo.indice import Filtro
 from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
@@ -21,6 +21,7 @@ from . import textos
 from .balao import Balao
 from .cartao import Cartao
 from .ficha import JanelaFicha
+from .ver import JanelaVer
 from .vencimentos import PERIODOS, JanelaVencimentos, intervalo
 
 POR_VEZ = 30
@@ -55,6 +56,7 @@ class _Buscador(QObject):
     falhou = Signal(int)
     ha_ficha = Signal(int, object, int)  # pedido, de quem, quantos arquivos
     ha_sugestao = Signal(int, list)  # pedido, [(texto, quantos arquivos)]
+    visao_pronta = Signal(object, object, bool)  # janela, conteúdo (ou None), se veio do original
     ficha_pronta = Signal(object, object)  # de quem, ficha (ou None se falhou)
 
     def __init__(self, banco):
@@ -91,6 +93,20 @@ class _Buscador(QObject):
             registro.excecao("busca", e)
             self.falhou.emit(pedido)
 
+    @Slot(object, object)
+    def preparar_visao(self, janela, dados):
+        fonte = None
+        try:
+            if self._con is None:
+                self._con = indice.abrir(self._banco, leitura=True)
+            if dados is None:
+                fonte = visao.guardada(self._con, janela.r.id, janela.digitado)
+            else:
+                fonte = visao.abrir(dados["texto"], dados["mapa"], janela.digitado)
+        except Exception as e:
+            registro.excecao("ver", e)
+        self.visao_pronta.emit(janela, fonte, dados is not None)
+
     @Slot(object)
     def montar_ficha(self, alvo):
         try:
@@ -106,6 +122,7 @@ class _Buscador(QObject):
 class Janela(QMainWindow):
     _pedir = Signal(int, str, object, int)
     _pedir_ficha = Signal(object)
+    _pedir_visao = Signal(object, object)
 
     def __init__(self, banco, indexador):
         super().__init__()
@@ -129,7 +146,9 @@ class Janela(QMainWindow):
         self._buscador.ha_sugestao.connect(self._ha_sugestao)
         self._pedir_ficha.connect(self._buscador.montar_ficha)
         self._buscador.ficha_pronta.connect(self._ficha_pronta)
-        self._janela_ficha = None
+        self._pedir_visao.connect(self._buscador.preparar_visao)
+        self._buscador.visao_pronta.connect(self._visao_pronta)
+        self._janela_ficha = self._janela_ver = None
         self._linha.start()
 
         self._relogio = QTimer(self)
@@ -401,6 +420,7 @@ class Janela(QMainWindow):
             self._mostrados = 0
         for r in lista:
             c = Cartao(r, self._estado_atual["discos"])
+            c.ver.connect(lambda r, q=self._ultima[0]: self._ver(r, q))
             c.abrir.connect(self._abrir)
             c.mostrar.connect(self._mostrar)
             c.copiar.connect(self._copiar)
@@ -450,6 +470,7 @@ class Janela(QMainWindow):
             self._janela_ficha.close()
         j = self._janela_ficha = JanelaFicha(self, alvo)
         j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        j.ver.connect(lambda r: self._ver(r, alvo.numero))
         j.abrir.connect(self._abrir)
         j.mostrar.connect(self._mostrar)
         j.copiar.connect(self._copiar)
@@ -473,6 +494,28 @@ class Janela(QMainWindow):
             j.falhou()
         else:
             j.preencher(f, self._estado_atual["discos"], not self._terminou())
+
+    # ---------- ver antes de abrir ----------
+
+    def _ver(self, r, digitado):
+        if self._janela_ver is not None:
+            self._janela_ver.close()
+        j = self._janela_ver = JanelaVer(self._janela_ficha or self, r, digitado)
+        j.abrir.connect(self._abrir)
+        j.preparar.connect(lambda dados: self._pedir_visao.emit(j, dados))
+        j.finished.connect(lambda: self._fechou_ver(j))
+        j.open()
+        j.comecar()
+
+    def _fechou_ver(self, j):
+        if self._janela_ver is j:
+            self._janela_ver = None
+        j.deleteLater()
+
+    @Slot(object, object, bool)
+    def _visao_pronta(self, j, fonte, original):
+        if j is self._janela_ver:
+            j.receber(fonte, original)
 
     # ---------- vencimentos ----------
 
@@ -637,6 +680,8 @@ class Janela(QMainWindow):
 
     def closeEvent(self, evento):
         self._relogio.stop()
+        if self._janela_ver is not None:
+            self._janela_ver.close()
         self.hide()
         self._novo_pedido()  # abandona a busca em andamento
         self._buscador.ficha_atual = None

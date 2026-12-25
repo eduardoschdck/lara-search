@@ -110,6 +110,12 @@ class Mapa:
             v.frombytes(mapa[base : base + n * v.itemsize])
             self._colunas.append(v)
 
+    # Uma coluna para cada: onde começa o pedaço no texto e a posição dele no arquivo.
+    inicios = property(lambda self: self._colunas[0])
+    a = property(lambda self: self._colunas[1])
+    b = property(lambda self: self._colunas[2])
+    c = property(lambda self: self._colunas[3])
+
     def _indice(self, posicao: int) -> int:
         return max(0, bisect_right(self._colunas[0], posicao) - 1)
 

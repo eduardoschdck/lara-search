@@ -11,6 +11,7 @@ from .cartao import Cartao, rotulo
 
 
 class JanelaFicha(QDialog):
+    ver = Signal(object)
     abrir = Signal(str)
     mostrar = Signal(str)
     copiar = Signal(str)
@@ -79,6 +80,7 @@ class JanelaFicha(QDialog):
                 ano = deste
                 v.addWidget(rotulo(str(ano), "secao"))
             c = Cartao(d, discos)
+            c.ver.connect(self.ver)
             c.abrir.connect(self.abrir)
             c.mostrar.connect(self.mostrar)
             c.copiar.connect(self.copiar)

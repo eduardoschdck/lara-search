@@ -20,6 +20,7 @@ def rotulo(texto, nome="", rico=False):
 
 
 class Cartao(QFrame):
+    ver = Signal(object)
     abrir = Signal(str)
     mostrar = Signal(str)
     copiar = Signal(str)
@@ -54,6 +55,10 @@ class Cartao(QFrame):
             v.addWidget(rotulo(aviso, "aviso"))
         botoes = QHBoxLayout()
         botoes.setContentsMargins(0, 6, 0, 0)
+        ver = QPushButton("Ver")
+        ver.setAccessibleName(f"Ver sem abrir: {r.nome}")
+        ver.clicked.connect(lambda: self.ver.emit(r))
+        botoes.addWidget(ver)
         for texto, sinal in (("Abrir", self.abrir), ("Copiar arquivo", self.copiar)):
             b = QPushButton(texto)
             b.setAccessibleName(f"{texto}: {r.nome}")

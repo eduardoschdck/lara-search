@@ -14,6 +14,20 @@ MOTIVOS = {
     "ilegivel": "Escaneado, mas nenhum texto foi reconhecido",
     "travou": "Causou uma falha durante a leitura",
 }
+_SEM_ORIGINAL = {
+    "sumiu": "O arquivo não está mais no lugar. Ele pode ter sido movido ou apagado.",
+    "nuvem": "O arquivo está só na nuvem. Clique em Abrir para trazê-lo para o computador.",
+    "em_uso": "O arquivo está aberto em outro programa, ou não há permissão para ler.",
+    "tempo": "O arquivo demorou demais para abrir.",
+    "senha": "O arquivo tem senha. Clique em Abrir e digite a senha no programa dele.",
+    "mudou": "O arquivo mudou, e esta página não existe mais.",
+}
+
+
+def motivo_original(motivo: str) -> str:
+    return _SEM_ORIGINAL.get(motivo, "O arquivo não pôde ser lido agora.")
+
+
 TIPOS = {"word": "Word", "excel": "Excel", "pdf": "PDF", "mapa": "Mapas"}
 
 

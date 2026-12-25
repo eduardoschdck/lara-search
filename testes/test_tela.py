@@ -354,3 +354,105 @@ def test_voce_quis_dizer(janela):
     janela.procurar()
     janela.esperar(janela.sugestoes.isVisible)
     assert janela.total.text() == "Nenhum arquivo encontrado"
+
+
+def _ver(j, q, nome):
+    j.campo.setText(q)
+    j.procurar()
+    j.esperar(lambda: j.cartoes() > 0 and any(r.text() == nome for r in j.lista.findChildren(_QLabel()) if r.objectName() == "nome"))
+    c = next(c for c in j.lista.findChildren(Cartao) if any(r.text() == nome for r in c.findChildren(_QLabel())))
+    _botao(c, "Ver").click()
+    return j._janela_ver
+
+
+def _QLabel():
+    from PySide6.QtWidgets import QLabel
+
+    return QLabel
+
+
+def test_ver_word(janela_cheia):
+    v = _ver(janela_cheia, "benedita", "Contrato de compra.docx")
+    janela_cheia.esperar(lambda: v.fonte is not None and v._leitor and not v._leitor.tarefa and not v._relogio.isActive())
+    assert v.meio.currentWidget() is v.texto and "Benedita" in v.texto.toPlainText() and not v.aviso.isVisible()
+    s = [m.cursor.selectedText() for m in v.texto.extraSelections()]
+    assert "Benedita" in s
+    v.close()
+    assert janela_cheia._janela_ver is None
+
+
+def test_ver_planilha_com_anterior_e_proximo(janela_cheia):
+    v = _ver(janela_cheia, "123.456.789-09", "Clientes.xlsx")
+    janela_cheia.esperar(lambda: v.fonte is not None and v.meio.currentWidget() is v.tabela)
+    total = len(v.fonte.ocorrencias)
+    assert v.contador.text() == f"{v.n + 1} de {total}" and v.onde.text().startswith("Aba ")
+    while v.proximo.isEnabled():
+        v.proximo.click()
+    assert v.contador.text() == f"{total} de {total}"
+    v.close()
+
+
+def test_ver_pdf_mostra_a_pagina(janela_cheia):
+    v = _ver(janela_cheia, "outorgante", "Escritura.pdf")
+    janela_cheia.esperar(lambda: v.meio.currentWidget() is v.pagina)
+    assert v._pagina[0] == 3 and v.onde.text() == "Página 3" and v._pagina[2] and not v.texto_escaneado.isVisible()
+    assert not v.imagem.pixmap().isNull()
+    v.close()
+
+
+def test_ver_escaneado_mostra_a_imagem_e_o_texto(janela_cheia):
+    v = _ver(janela_cheia, "osvaldo escaneado", "Documento escaneado.pdf")
+    janela_cheia.esperar(lambda: v.meio.currentWidget() is v.pagina)
+    assert v.texto_escaneado.isVisible() and "Osvaldo" in v.texto_escaneado.toPlainText()
+    v.close()
+
+
+def test_ver_sem_o_original_usa_o_texto_guardado(janela_cheia):
+    con = indice.abrir(janela_cheia._banco)
+    con.execute("UPDATE arquivos SET caminho = '/sumiu/' || nome")
+    con.commit()
+    con.close()
+    v = _ver(janela_cheia, "outorgante", "Escritura.pdf")
+    janela_cheia.esperar(v.aviso.isVisible)
+    assert "texto guardado" in v.aviso.text() and "não está mais no lugar" in v.aviso.text()
+    assert v.meio.currentWidget() is v.texto and "outorgante" in v.texto.toPlainText().lower()
+    v.close()
+    v = _ver(janela_cheia, "senha", "Com senha.docx")  # nunca foi lido
+    janela_cheia.esperar(lambda: "Não foi possível" in v.espera.text())
+    v.close()
+
+
+def _servir_que_trava(canal):
+    canal.recv()
+    time.sleep(60)
+
+
+def test_ver_original_que_trava(janela_cheia):
+    from lara_search.tela.ver import JanelaVer
+
+    con = indice.abrir(janela_cheia._banco, leitura=True)
+    r = indice.buscar(con, "outorgante")[1][0]
+    con.close()
+    v = janela_cheia._janela_ver = JanelaVer(janela_cheia, r, "outorgante", _servir_que_trava, 1)
+    v.preparar.connect(lambda dados: janela_cheia._pedir_visao.emit(v, dados))
+    v.finished.connect(lambda: janela_cheia._fechou_ver(v))
+    v.open()
+    v.comecar()
+    janela_cheia.esperar(v.aviso.isVisible)
+    assert "demorou demais" in v.aviso.text() and v.texto.toPlainText()
+    v.close()
+
+
+def test_ver_pela_ficha(janela_cheia):
+    j = janela_cheia
+    j.campo.setText("123.456.789-09")
+    j.procurar()
+    j.esperar(j.botao_ficha.isVisible)
+    j.botao_ficha.click()
+    j.esperar(lambda: j._janela_ficha.findChildren(Cartao))
+    _botao(j._janela_ficha.findChildren(Cartao)[0], "Ver").click()
+    v = j._janela_ver
+    j.esperar(lambda: v.fonte is not None)
+    assert v.parent() is j._janela_ficha and v.fonte.ocorrencias
+    v.close()
+    j._janela_ficha.close()
