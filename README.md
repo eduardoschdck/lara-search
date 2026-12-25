@@ -63,6 +63,7 @@ Já existem bons buscadores de conteúdo, como o [AnyTXT Searcher](https://anytx
 | **Você quis dizer** | Sugere grafias parecidas que existem nos seus documentos, como "Souza" para "Sousa". |
 | **Copiar arquivo** | Copia o documento para você colar em uma pasta, no e-mail ou em uma conversa. |
 | **Atualização automática** | Com o programa aberto, confere os discos de tempos em tempos e lê o que mudou. No Windows, pode abrir sozinho com o computador. |
+| **Pen drives e HDs externos** | Pergunta antes de incluir cada um. Depois, os documentos continuam na busca mesmo com ele desconectado, com o nome do pen drive em que estão. |
 | **Ficha** | Reúne os documentos de um CPF, um CNPJ ou uma matrícula, com nomes próximos e vencimentos. |
 | **Vencimentos** | Lista datas de vencimento encontradas em contratos, certidões e planilhas. |
 | **Mapas** | Lê arquivos do Google Earth e abre o lugar no mapa. |
@@ -124,7 +125,7 @@ Os passos 5 e 6 só são necessários uma vez para cada versão instalada.
 
 ## Primeiros passos
 
-1. Ao abrir, o programa começa a ler os discos internos do computador. Uma barra mostra o progresso.
+1. Ao abrir, o programa começa a ler os discos internos do computador. Pen drives e HDs externos só entram se você quiser. Uma barra mostra o progresso.
 2. **Você já pode buscar durante a leitura.** Os resultados aumentam conforme ela avança.
 3. Os documentos escaneados ficam para o fim, porque demoram mais.
 4. Para ler só uma pasta, use **Onde procurar → Só em uma pasta**.
@@ -157,7 +158,9 @@ O Lara Search ainda não tem assinatura digital, um certificado pago que identif
 
 ### Ele lê pen drives, HDs externos e a nuvem?
 
-Ainda não lê sozinho pen drives, HDs externos USB nem pastas de rede. Arquivos do OneDrive ou do iCloud que estão só na nuvem não são abertos, para não forçar o download: eles aparecem apenas pelo nome.
+Pen drives, cartões e HDs externos, sim. Ao conectar, o programa pergunta se deve incluir. O texto dos documentos fica guardado neste computador, mesmo depois de retirar. Para apagar, use **Onde procurar → Pen drives e HDs externos → Tirar da busca**. Pastas de rede e celulares ainda não são lidos.
+
+Arquivos do OneDrive ou do iCloud que estão só na nuvem não são abertos, para não forçar o download: eles aparecem apenas pelo nome.
 
 ### Um arquivo não aparece. O que fazer?
 
@@ -201,7 +204,6 @@ As decisões técnicas estão em [PROJETO.md](PROJETO.md).
 
 ## Próximos passos
 
-- [ ] Pen drives e HDs externos
 - [ ] Fotos de documentos
 - [ ] Mais formatos de arquivo
 - [ ] Assinatura digital dos instaladores
