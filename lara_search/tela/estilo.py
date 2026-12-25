@@ -38,6 +38,7 @@ QLabel#secao { font-size: 16px; font-weight: 600; color: @VERDE_ESCURO; padding-
 QLabel#detalhe { color: @TEXTO_SUAVE; font-size: 14px; }
 QLabel#onde { color: @VERDE_ESCURO; font-size: 14px; }
 QLabel#trecho { padding: 4px 0; }
+QLabel#balao { background: @VERDE_ESCURO; color: #ffffff; font-size: 16px; font-weight: 600; border-radius: 8px; padding: 12px 22px; }
 QLabel#aviso { background: @VERDE_CLARO; color: @VERDE_ESCURO; border-left: 4px solid @VERDE_ICONE; padding: 6px 10px; font-size: 14px; }
 QLineEdit { background: #ffffff; border: 1px solid @BORDA; border-radius: 6px; padding: 9px 12px; font-size: 18px; }
 QLineEdit#menor { font-size: 15px; padding: 6px 12px; }
@@ -50,6 +51,9 @@ QPushButton:disabled { color: @BORDA; border-color: @LINHA; }
 QPushButton#destaque { background: @VERDE_CLARO; border-color: @VERDE; font-weight: 600; }
 QPushButton#principal { background: @VERDE; border-color: @VERDE; color: #ffffff; font-size: 17px; font-weight: 600; padding: 9px 28px; }
 QPushButton#principal:hover { background: @VERDE_ESCURO; }
+QMenu { background: #ffffff; border: 1px solid @BORDA; padding: 4px; }
+QMenu::item { padding: 8px 24px 8px 14px; }
+QMenu::item:selected { background: @VERDE_CLARO; color: @VERDE_ESCURO; }
 QComboBox, QDateEdit { min-height: 30px; }
 QTableWidget { background: #ffffff; }
 QToolTip { background: #ffffff; color: @TEXTO; border: 1px solid @BORDA; }

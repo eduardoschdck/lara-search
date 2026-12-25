@@ -272,3 +272,60 @@ def test_avisa_mesmo_quando_ha_resultados(janela_cheia):
     j.campo.setText("joão")
     j.procurar()
     j.esperar(lambda: j.cartoes() > 0 and not j.numero_incompleto.isVisible())
+
+
+def _botao(raiz, texto):
+    from PySide6.QtWidgets import QPushButton
+
+    return next(b for b in raiz.findChildren(QPushButton) if b.text() == texto)
+
+
+def _acoes(botao):
+    return {a.text(): a for a in botao.menu().actions() if a.isVisible()}
+
+
+def test_copiar_arquivo(janela, tmp_path):
+    original = tmp_path / "Recibo fictício 1ª via.docx"
+    original.write_bytes(b"conteudo")
+    antes = original.stat().st_mtime_ns
+    con = indice.abrir(janela._banco)
+    con.execute("UPDATE arquivos SET caminho = ? WHERE id = 1", (str(original),))
+    con.commit()
+    con.close()
+    janela.campo.setText("fulano")
+    janela.tipo.setCurrentIndex(1)
+    janela.procurar()
+    janela.esperar(lambda: janela.total.text() == "1 arquivo encontrado" and janela.cartoes() == 1)
+    _botao(janela.lista, "Copiar arquivo").click()
+    dados = QApplication.clipboard().mimeData()
+    assert [os.path.normpath(u.toLocalFile()) for u in dados.urls()] == [str(original)]
+    assert janela.balao.isVisible() and janela.balao.text() == "Copiado. Agora cole onde quiser"
+    assert original.read_bytes() == b"conteudo" and original.stat().st_mtime_ns == antes
+
+
+def test_copiar_arquivo_que_sumiu(janela, monkeypatch):
+    avisos = []
+    monkeypatch.setattr(janela, "_avisar", avisos.append)
+    QApplication.clipboard().setText("antes")
+    janela._copiar("/nao/existe.docx")
+    assert "não está mais no lugar" in avisos[0] and QApplication.clipboard().text() == "antes" and not janela.balao.isVisible()
+
+
+def test_mais_guarda_as_acoes_menos_usadas(janela_cheia):
+    j = janela_cheia
+    j.campo.setText("sitio pereira")
+    j.procurar()
+    j.esperar(lambda: j.cartoes() > 0)
+    mapa = _acoes(_botao(j.lista.findChildren(Cartao)[0], "Mais"))
+    assert list(mapa) == ["Mostrar na pasta", "Ver no mapa"]
+    j.campo.setText("benedita")
+    j.procurar()
+    j.esperar(lambda: j.total.text() == "1 arquivo encontrado" and j.cartoes() == 1)
+    c = j.lista.findChildren(Cartao)[0]
+    acoes = _acoes(_botao(c, "Mais"))
+    assert list(acoes) == ["Mostrar na pasta"]
+    pedidos = []
+    c.mostrar.disconnect()
+    c.mostrar.connect(pedidos.append)
+    acoes["Mostrar na pasta"].trigger()
+    assert len(pedidos) == 1

@@ -6,7 +6,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QDate, QMimeData, QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
@@ -18,6 +18,7 @@ from ..nucleo.consulta import incompleto, interpretar
 from ..nucleo.indice import Filtro
 from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
 from . import textos
+from .balao import Balao
 from .cartao import Cartao
 from .ficha import JanelaFicha
 from .vencimentos import PERIODOS, JanelaVencimentos, intervalo
@@ -262,6 +263,7 @@ class Janela(QMainWindow):
         self.de.dateChanged.connect(self._refazer)
         self.ate.dateChanged.connect(self._refazer)
         self._ajustar_datas()
+        self.balao = Balao(self)
         self._mensagem("Digite o que procura e clique em Buscar.")
 
     def _montar_progresso(self, v):
@@ -388,6 +390,7 @@ class Janela(QMainWindow):
             c = Cartao(r, self._estado_atual["discos"])
             c.abrir.connect(self._abrir)
             c.mostrar.connect(self._mostrar)
+            c.copiar.connect(self._copiar)
             c.mapa.connect(self._ver_no_mapa)
             self._itens.insertWidget(self._itens.count() - 2, c)
         self._mostrados += len(lista)
@@ -416,6 +419,7 @@ class Janela(QMainWindow):
         j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         j.abrir.connect(self._abrir)
         j.mostrar.connect(self._mostrar)
+        j.copiar.connect(self._copiar)
         j.mapa.connect(self._ver_no_mapa)
         j.outra.connect(self._abrir_ficha)
         j.finished.connect(lambda _, esta=j: self._fechou_ficha(esta))
@@ -474,6 +478,14 @@ class Janela(QMainWindow):
     def _mostrar(self, caminho):
         if self._existe(caminho):
             mostrar_na_pasta(caminho)
+
+    def _copiar(self, caminho):
+        """Copia o próprio arquivo, como o "Copiar" do Windows. O original não é aberto nem alterado."""
+        if self._existe(caminho):
+            dados = QMimeData()
+            dados.setUrls([QUrl.fromLocalFile(caminho)])
+            QApplication.clipboard().setMimeData(dados)
+            (self._janela_ficha or self).balao.mostrar("Copiado. Agora cole onde quiser")
 
     def _ver_no_mapa(self, r):
         n, nome, lat, lon = r.lugar

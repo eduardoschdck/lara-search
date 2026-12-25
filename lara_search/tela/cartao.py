@@ -3,7 +3,7 @@
 import html
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout
 
 from ..nucleo.indice import TEMPORARIOS, Resultado
 from . import textos
@@ -22,6 +22,7 @@ def rotulo(texto, nome="", rico=False):
 class Cartao(QFrame):
     abrir = Signal(str)
     mostrar = Signal(str)
+    copiar = Signal(str)
     mapa = Signal(object)
 
     def __init__(self, r: Resultado, discos: list[dict]):
@@ -53,16 +54,19 @@ class Cartao(QFrame):
             v.addWidget(rotulo(aviso, "aviso"))
         botoes = QHBoxLayout()
         botoes.setContentsMargins(0, 6, 0, 0)
-        for texto, sinal in (("Abrir", self.abrir), ("Mostrar na pasta", self.mostrar)):
+        for texto, sinal in (("Abrir", self.abrir), ("Copiar arquivo", self.copiar)):
             b = QPushButton(texto)
             b.setAccessibleName(f"{texto}: {r.nome}")
             b.clicked.connect(lambda _=False, s=sinal: s.emit(r.caminho))
             botoes.addWidget(b)
+        mais = QPushButton("Mais")
+        mais.setAccessibleName(f"Mais opções: {r.nome}")
+        menu = QMenu(mais)
+        menu.addAction("Mostrar na pasta", lambda: self.mostrar.emit(r.caminho))
         if r.lugar:
-            b = QPushButton("Ver no mapa")
-            b.setAccessibleName(f"Ver no mapa: {r.lugar[1] or r.nome}")
-            b.clicked.connect(lambda: self.mapa.emit(r))
-            botoes.addWidget(b)
+            menu.addAction("Ver no mapa", lambda: self.mapa.emit(r))
+        mais.setMenu(menu)
+        botoes.addWidget(mais)
         botoes.addStretch()
         v.addLayout(botoes)
 

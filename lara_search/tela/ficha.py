@@ -6,12 +6,14 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from . import textos
+from .balao import Balao
 from .cartao import Cartao, rotulo
 
 
 class JanelaFicha(QDialog):
     abrir = Signal(str)
     mostrar = Signal(str)
+    copiar = Signal(str)
     mapa = Signal(object)
     outra = Signal(object)  # pediu a ficha de outro número
 
@@ -35,6 +37,7 @@ class JanelaFicha(QDialog):
         fechar.clicked.connect(self.accept)
         r.addWidget(fechar)
         v.addWidget(rodape)
+        self.balao = Balao(self)
 
     def falhou(self):
         self.rolagem.widget().setText("Não foi possível montar a ficha. Tente de novo em alguns instantes.")
@@ -78,6 +81,7 @@ class JanelaFicha(QDialog):
             c = Cartao(d, discos)
             c.abrir.connect(self.abrir)
             c.mostrar.connect(self.mostrar)
+            c.copiar.connect(self.copiar)
             c.mapa.connect(self.mapa)
             v.addWidget(c)
         if not f.completa:
