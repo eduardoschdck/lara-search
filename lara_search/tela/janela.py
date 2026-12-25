@@ -13,11 +13,12 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..nucleo import ficha, indice, mapas, registro, sugestao, visao
+from ..nucleo import diagnostico, ficha, indice, mapas, registro, sugestao, visao
 from ..nucleo.consulta import incompleto, interpretar
 from ..nucleo.indice import Filtro
 from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
 from . import textos
+from .ajuda import JanelaAjuda
 from .balao import Balao
 from .cartao import Cartao
 from .ficha import JanelaFicha
@@ -273,17 +274,20 @@ class Janela(QMainWindow):
         textos_rodape.setSpacing(2)
         textos_rodape.addWidget(self.estado)
         textos_rodape.addWidget(self.onde)
-        self.nao_lidos = QPushButton("")
-        self.nao_lidos.clicked.connect(self._mostrar_nao_lidos)
-        self.atualizar = QPushButton("Atualizar agora")
-        self.atualizar.clicked.connect(self._atualizar_agora)
         escolher = QPushButton("Onde procurar")
         menu = QMenu(escolher)
         menu.addAction("No computador inteiro", self._computador_inteiro)
         menu.addAction("Só em uma pasta…", self._escolher_pasta)
         escolher.setMenu(menu)
         r.addLayout(textos_rodape, 1)
-        for w in (self.nao_lidos, self.atualizar, escolher):
+        mais = self.mais_opcoes = QPushButton("Mais")
+        mais.setAccessibleName("Mais opções do programa")
+        menu = QMenu(mais)
+        self.atualizar = menu.addAction("Atualizar agora", self._atualizar_agora)
+        self.nao_lidos = menu.addAction("Arquivos não lidos", self._mostrar_nao_lidos)
+        menu.addAction("Preciso de ajuda", self._ajuda)
+        mais.setMenu(menu)
+        for w in (escolher, mais):
             r.addWidget(w)
         v.addWidget(rodape)
 
@@ -596,7 +600,7 @@ class Janela(QMainWindow):
         self._contar_vencimentos(a)
         n = a["erros"] + a["escaneados"]
         self.nao_lidos.setVisible(n > 0)
-        self.nao_lidos.setText(f"Não lidos: {textos.numero(n)}")
+        self.nao_lidos.setText(f"Arquivos não lidos ({textos.numero(n)})")
         self.atualizar.setEnabled(a["fase"] != "procurando")
 
     def _mostrar_progresso(self, a):
@@ -677,6 +681,14 @@ class Janela(QMainWindow):
         fechar.clicked.connect(d.accept)
         v.addWidget(fechar, alignment=Qt.AlignmentFlag.AlignRight)
         d.exec()
+
+    def _ajuda(self):
+        con = indice.abrir(self._banco, leitura=True)
+        texto = diagnostico.montar(con, Path(self._banco).parent)
+        con.close()
+        d = JanelaAjuda(self, texto)
+        d.exec()
+        d.deleteLater()
 
     def closeEvent(self, evento):
         self._relogio.stop()

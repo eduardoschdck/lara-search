@@ -292,14 +292,21 @@ def _rodar(pasta_dados: str, canal, so_pasta: str | None):
                 raizes, ausentes = [lugar], []
             else:
                 raizes += meus_lugares()  # fica dentro de uma pasta que não é percorrida
+            inicio = time.monotonic()
             if not varrer(con, raizes, ha_ordem, lambda onde: avisar("procurando", onde), ignoradas, ausentes):
                 if not ordens:
                     avisar("pasta_inacessivel")
                 continue
+            tempos = {"conferencia": time.monotonic() - inicio}
+            lidos = indice.resumo(con)["pendentes"]
             avisar("lendo")
             while len(leitores) < LEITORES:
                 leitores.append(Leitor())
+            inicio = time.monotonic()
             processar(con, leitores, ha_ordem, lambda onde: avisar("lendo", onde))
+            if lidos:
+                tempos |= {"leitura": time.monotonic() - inicio, "lidos": lidos - indice.resumo(con)["pendentes"]}
+            indice.gravar_config(con, "tempos", (indice.ler_config(con, "tempos") or {}) | tempos)
             if not ordens:
                 avisar("pronto")
                 pronto = True

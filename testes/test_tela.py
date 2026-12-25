@@ -128,7 +128,7 @@ def test_mostra_onde_esta_lendo(janela):
 def test_sem_nada_novo_nao_avisa(janela):
     janela._andamento()
     assert not janela.progresso.isVisible() and not janela.concluido.isVisible()
-    janela.atualizar.click()
+    janela.atualizar.trigger()
     janela._andamento()
     assert janela.concluido.isVisible()
 
@@ -456,3 +456,32 @@ def test_ver_pela_ficha(janela_cheia):
     assert v.parent() is j._janela_ficha and v.fonte.ocorrencias
     v.close()
     j._janela_ficha.close()
+
+
+def test_preciso_de_ajuda(janela, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+
+    from lara_search.tela import ajuda, janela as modulo
+
+    abertas = []
+    monkeypatch.setattr(ajuda.JanelaAjuda, "exec", lambda self: abertas.append(self))
+    monkeypatch.setattr(ajuda.JanelaAjuda, "deleteLater", lambda self: None)
+    assert list(_acoes(janela.mais_opcoes))[:1] == ["Atualizar agora"]
+    _acoes(janela.mais_opcoes)["Preciso de ajuda"].trigger()
+    d = abertas[0]
+    assert "Arquivos na busca: 40" in d.texto.toPlainText() and "fulano" not in d.texto.toPlainText().lower()
+    destino = tmp_path / "saida.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: ("", ""))
+    d.salvar.click()
+    assert not destino.exists()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(destino), ""))
+    d.salvar.click()
+    assert destino.read_text("utf-8") == d.texto.toPlainText()
+    d.close()
+
+
+def test_nao_lidos_fica_no_mais(janela):
+    assert not janela.nao_lidos.isVisible()
+    janela._indexador.andamento = {**_IndexadorFalso.andamento, "erros": 7}
+    janela._andamento()
+    assert "Arquivos não lidos (7)" in _acoes(janela.mais_opcoes)

@@ -67,10 +67,13 @@ class JanelaVer(QDialog):
         p = QVBoxLayout(pagina)
         p.setContentsMargins(0, 0, 0, 0)
         p.addWidget(self.folha, 1)
+        self.rotulo_escaneado.setContentsMargins(16, 8, 16, 4)
         p.addWidget(self.rotulo_escaneado)
         p.addWidget(self.texto_escaneado)
         self.pagina = pagina
         self.meio = QStackedWidget()
+        for campo in (self.texto, self.texto_escaneado):
+            campo.document().setDocumentMargin(16)
         for w in (self.espera, self.texto, self.tabela, pagina):
             self.meio.addWidget(w)
         v.addWidget(self.meio, 1)
@@ -86,6 +89,8 @@ class JanelaVer(QDialog):
         abrir.clicked.connect(lambda: self.abrir.emit(self.r.caminho))
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.accept)
+        for w in (self.anterior, self.proximo, abrir, fechar):
+            w.setAutoDefault(False)  # Enter não abre o documento sem querer
         for w in (self.anterior, self.contador, self.proximo):
             b.addWidget(w)
             w.hide()
