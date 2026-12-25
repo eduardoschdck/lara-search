@@ -2,7 +2,7 @@
 
 Programa para Windows 11 que encontra arquivos pelo conteúdo (nome de pessoa, CPF, CNPJ, matrícula de imóvel ou qualquer palavra) e filtra por data. Feito para quem não é técnico.
 
-**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.5.0 lê todos os discos internos, mostra o progresso, onde está lendo e onde está cada arquivo, avisa quando termina, busca também só pelo nome do arquivo e ordena por nome. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
+**Situação:** plano aprovado em 2026-12-24. Etapa 1 aprovada. Etapa 2: falta o retorno do teste em um Windows 11. Etapa 3 começada a pedido do desenvolvedor: a versão 0.5.1 lê todos os discos internos, mostra o progresso, onde está lendo e onde está cada arquivo, avisa quando termina, busca também só pelo nome do arquivo e ordena por nome. Faltam da etapa 3: pen drives, atualização contínua e área de diagnóstico.
 
 ## Como trabalhar neste projeto
 
@@ -72,7 +72,9 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - Números são buscados inteiros, com pontuação ignorada. Um CPF digitado pela metade não encontra nada.
 - CPF/CNPJ: além do texto normal, gravar uma forma canônica sem pontuação. CNPJ aceita letras nas 12 primeiras posições.
 - Excel: número menor que 11 ou 14 dígitos recebe zeros à esquerda e só vira CPF/CNPJ se os dígitos verificadores conferirem.
-- CPF ou CNPJ só com espaços também guarda os pedaços soltos, para não esconder números vizinhos.
+- Só vira CPF ou CNPJ o que tem a pontuação própria, está todo junto, está só com espaços (e só números) ou tem dígitos verificadores certos. O resto é texto comum ("dez/2024 15"). Fora da pontuação própria, os pedaços soltos também são guardados.
+- Telefone (`telefones()`): guarda termos internos `xtel` (com e sem DDD) e `xtels` (escrito sem DDD). Busca com DDD acha o mesmo DDD e quem anotou sem DDD; busca sem DDD acha qualquer DDD. Só soma resultados: "5000 6000" continua valendo como dois números.
+- CPF ou CNPJ pela metade (`incompleto()`): a tela explica que é preciso o número inteiro. Na dúvida, só explica quando nada foi encontrado.
 - "de", "da", "do", "dos", "das" e "e" são ignorados fora das aspas. Entre aspas, a frase é exata.
 - O nome do arquivo também entra na busca. Arquivo não lido (senha, danificado, escaneado) aparece pelo nome, com aviso.
 - Ao mudar os leitores ou a normalização, aumentar `VERSAO_LEITOR` em `documento.py`: os arquivos são relidos sozinhos.
@@ -103,6 +105,7 @@ O `uv` fica em `~/.local/bin/uv`. O ambiente Python fica em `.venv`.
 - Pastas de sistema, de programas, `AppData` e temporários não são percorridos (`pastas_ignoradas()`).
 - Disco interno que não responde ou some continua no índice.
 - Mudança detectada por tamanho e data de modificação.
+- Motivo temporário (`TEMPORARIOS`: em uso, sumiu, nuvem) não apaga texto, OCR nem vencimentos já guardados. O resultado avisa que pode estar desatualizado, e o indexador tenta de novo sozinho em 5 minutos, dobrando até 1 hora. Os outros motivos apagam o conteúdo antigo.
 - Arquivos do OneDrive que estão só na nuvem não são lidos, pois isso forçaria o download (`so_na_nuvem()`, conferido antes de abrir). O texto já guardado de um arquivo que depois foi para a nuvem é mantido. Contam como "não lidos" no diagnóstico.
 - Pen drive identificado pelo volume, nunca pela letra.
 - Arquivos apagados do disco saem do índice. Arquivos de pen drive desconectado permanecem.

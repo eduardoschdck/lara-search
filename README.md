@@ -39,6 +39,7 @@ Três ideias guiam o projeto:
 |---|---|
 | **Busca pelo conteúdo** | Procura nomes, números e palavras, sem ligar para acentos ou maiúsculas. Entre aspas, procura a frase exata. |
 | **CPF, CNPJ e matrícula** | `123.456.789-09` e `12345678909` dão o mesmo resultado. Recupera zeros que o Excel apagou e aceita CNPJ com letras. |
+| **Telefones** | `(48) 99999-1234`, `48999991234` e `99999-1234` se encontram, com ou sem DDD. |
 | **Documentos escaneados** | Reconhece o texto de PDFs em imagem, em português e sem internet. |
 | **Ficha** | Reúne os documentos de um CPF, um CNPJ ou uma matrícula, com nomes próximos e vencimentos. |
 | **Vencimentos** | Lista datas de vencimento encontradas em contratos, certidões e planilhas. |
@@ -111,6 +112,7 @@ Os passos 5 e 6 só são necessários uma vez para cada versão instalada.
 | `contr silv` | Palavras que começam assim, como "contrato" e "Silva" |
 | `123.456.789-09` | Um CPF, com ou sem pontos no documento |
 | `matrícula 12.345` | Uma matrícula de imóvel |
+| `(48) 99999-1234` | Um telefone, escrito de qualquer jeito |
 
 ## Privacidade e segurança
 
