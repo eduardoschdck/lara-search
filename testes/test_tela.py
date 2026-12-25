@@ -329,3 +329,28 @@ def test_mais_guarda_as_acoes_menos_usadas(janela_cheia):
     c.mostrar.connect(pedidos.append)
     acoes["Mostrar na pasta"].trigger()
     assert len(pedidos) == 1
+
+
+def test_voce_quis_dizer(janela):
+    con = indice.abrir(janela._banco)
+    for i, t in ((1, "Luis Sousa"), (2, "Luiz Souza"), (3, "Luiz Souza")):
+        d = Documento()
+        d.juntar(t)
+        indice.gravar_leitura(con, i, f"{i}.pdf", d.preparar())
+    con.commit()
+    con.close()
+    janela.campo.setText("luis sousa")
+    janela.procurar()
+    janela.esperar(janela.sugestoes.isVisible)
+    assert janela.total.text() == "1 arquivo encontrado" and janela.cartoes() == 1  # as sugestões não entram na lista
+    _botao(janela.sugestoes, "Luiz Souza (2 arquivos)").click()
+    assert janela.campo.text() == "Luiz Souza" and not janela.sugestoes.isVisible()
+    janela.esperar(lambda: janela.total.text() == "2 arquivos encontrados")
+    janela.campo.setText("fulano")  # muitos resultados: não incomoda
+    janela.procurar()
+    janela.esperar(lambda: janela.cartoes() == POR_VEZ)
+    assert not janela.sugestoes.isVisible()
+    janela.campo.setText("fulamo")  # nenhum resultado
+    janela.procurar()
+    janela.esperar(janela.sugestoes.isVisible)
+    assert janela.total.text() == "Nenhum arquivo encontrado"

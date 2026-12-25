@@ -73,6 +73,10 @@ def numero_incompleto(tipo: str, n: int) -> str:
     return f"{nome} tem {certo}, e {foram}. Digite o número inteiro, com ou sem pontos, para encontrar."
 
 
+def sugestao(texto: str, n: int) -> str:
+    return f"{texto} (1 arquivo)" if n == 1 else f"{texto} ({numero(n)} arquivos)"
+
+
 def encontrados(n: int, terminou=True) -> str:
     fim = "" if terminou else " até agora"
     if n == 0:

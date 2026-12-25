@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..nucleo import ficha, indice, mapas, registro
+from ..nucleo import ficha, indice, mapas, registro, sugestao
 from ..nucleo.consulta import incompleto, interpretar
 from ..nucleo.indice import Filtro
 from ..plataforma import abrir_arquivo, abrir_mapa, mostrar_na_pasta
@@ -54,6 +54,7 @@ class _Buscador(QObject):
     pronto = Signal(int, int, list, bool, bool)  # pedido, total, resultados, continuação, fim
     falhou = Signal(int)
     ha_ficha = Signal(int, object, int)  # pedido, de quem, quantos arquivos
+    ha_sugestao = Signal(int, list)  # pedido, [(texto, quantos arquivos)]
     ficha_pronta = Signal(object, object)  # de quem, ficha (ou None se falhou)
 
     def __init__(self, banco):
@@ -82,6 +83,10 @@ class _Buscador(QObject):
             self.pronto.emit(pedido, total, lote, continua, True)
             if not pular and (alvo := ficha.identificar(texto)) and (n := ficha.quantos(self._con, alvo)):
                 self.ha_ficha.emit(pedido, alvo, n)
+            # Só depois de entregar os resultados, para a busca nunca esperar por isto.
+            if not pular and texto and total <= sugestao.POUCOS:
+                if achadas := sugestao.sugerir(self._con, texto, filtro, lambda: pedido != self.atual):
+                    self.ha_sugestao.emit(pedido, achadas)
         except Exception as e:
             registro.excecao("busca", e)
             self.falhou.emit(pedido)
@@ -121,6 +126,7 @@ class Janela(QMainWindow):
         self._buscador.pronto.connect(self._chegou)
         self._buscador.falhou.connect(self._falhou)
         self._buscador.ha_ficha.connect(self._ha_ficha)
+        self._buscador.ha_sugestao.connect(self._ha_sugestao)
         self._pedir_ficha.connect(self._buscador.montar_ficha)
         self._buscador.ficha_pronta.connect(self._ficha_pronta)
         self._janela_ficha = None
@@ -219,6 +225,12 @@ class Janela(QMainWindow):
         b.addWidget(self.ordem)
         self.barra = barra
         v.addWidget(barra)
+
+        self.sugestoes = QWidget()
+        self._linha_sugestoes = QHBoxLayout(self.sugestoes)
+        self._linha_sugestoes.setContentsMargins(20, 0, 20, 10)
+        self.sugestoes.hide()
+        v.addWidget(self.sugestoes)
 
         self.numero_incompleto = QLabel("", objectName="aviso")
         self.numero_incompleto.setWordWrap(True)
@@ -319,6 +331,7 @@ class Janela(QMainWindow):
             self.nome.text().strip())
 
     def _novo_pedido(self):
+        self.sugestoes.hide()
         self._pedido += 1
         self._buscador.atual = self._pedido
 
@@ -396,6 +409,26 @@ class Janela(QMainWindow):
         self._mostrados += len(lista)
         self.mais.setEnabled(True)
         self.mais.setVisible(fim and self._mostrados < total)
+
+    @Slot(int, list)
+    def _ha_sugestao(self, pedido, achadas):
+        if pedido != self._pedido:
+            return
+        while item := self._linha_sugestoes.takeAt(0):
+            if w := item.widget():
+                w.setParent(None)
+                w.deleteLater()
+        self._linha_sugestoes.addWidget(QLabel("Você quis dizer:"))
+        for texto, n in achadas:
+            b = QPushButton(textos.sugestao(texto, n))
+            b.clicked.connect(lambda _=False, t=texto: self._usar_sugestao(t))
+            self._linha_sugestoes.addWidget(b)
+        self._linha_sugestoes.addStretch()
+        self.sugestoes.show()
+
+    def _usar_sugestao(self, texto):
+        self.campo.setText(texto)
+        self.procurar()
 
     @Slot(int)
     def _falhou(self, pedido):
