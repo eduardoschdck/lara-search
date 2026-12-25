@@ -311,23 +311,27 @@ def test_copiar_arquivo_que_sumiu(janela, monkeypatch):
     assert "não está mais no lugar" in avisos[0] and QApplication.clipboard().text() == "antes" and not janela.balao.isVisible()
 
 
-def test_mais_guarda_as_acoes_menos_usadas(janela_cheia):
+def test_botoes_do_resultado(janela_cheia):
+    from PySide6.QtWidgets import QPushButton
+
     j = janela_cheia
+
+    def botoes(c):
+        return [b.text() for b in c.findChildren(QPushButton)]
+
     j.campo.setText("sitio pereira")
     j.procurar()
     j.esperar(lambda: j.cartoes() > 0)
-    mapa = _acoes(_botao(j.lista.findChildren(Cartao)[0], "Mais"))
-    assert list(mapa) == ["Mostrar na pasta", "Ver no mapa"]
+    assert botoes(j.lista.findChildren(Cartao)[0]) == ["Ver", "Abrir", "Copiar arquivo", "Mostrar na pasta", "Ver no mapa"]
     j.campo.setText("benedita")
     j.procurar()
     j.esperar(lambda: j.total.text() == "1 arquivo encontrado" and j.cartoes() == 1)
     c = j.lista.findChildren(Cartao)[0]
-    acoes = _acoes(_botao(c, "Mais"))
-    assert list(acoes) == ["Mostrar na pasta"]
+    assert botoes(c) == ["Ver", "Abrir", "Copiar arquivo", "Mostrar na pasta"]
     pedidos = []
     c.mostrar.disconnect()
     c.mostrar.connect(pedidos.append)
-    acoes["Mostrar na pasta"].trigger()
+    _botao(c, "Mostrar na pasta").click()
     assert len(pedidos) == 1
 
 
